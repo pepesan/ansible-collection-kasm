@@ -1,9 +1,7 @@
 #!/bin/bash
-# Deletes one or ALL Kasm workspaces, using direct Postgres access (there is
-# no documented or confirmed public /api/public/delete_image endpoint in
-# Kasm 1.19.0's codebase — the only "delete_image" found is internal to the
-# session-authenticated admin API, not the api_key one). Same pattern already
-# used to check for existence in create_workspace.sh.
+# Deletes one or ALL Kasm workspaces. The catalog entry is removed with Kasm's
+# public API (delete_image, verified on Kasm 1.19.0) and the workspaces are read
+# with get_images, so no SQL touches the "images" table any more.
 #
 # Usage:
 #   KASM_IMAGE=user/image:tag  bash delete_workspace.sh   # deletes only that image
@@ -24,6 +22,8 @@
 # Also always deletes each workspace's Docker image inside Kasm's DinD and
 # prunes orphaned layers at the end, to free the disk space Kasm no longer
 # needs after retiring the workspace(s).
+#
+# Needs the persistent API key that create_workspace.sh writes on this node.
 
 set -e
 
@@ -34,10 +34,41 @@ DELETE_PERSISTENT_DATA="${KASM_DELETE_PERSISTENT_DATA:-true}"
 # (official manager): those live on the agents; only the catalog is touched.
 DIND_CLEANUP="${KASM_DIND_CLEANUP:-true}"
 
+KASM_URL="https://127.0.0.1:443"
+API_KEY_FILE="${KASM_DIR:-/opt/kasm}/.kasm_api_key.json"
+
 PSQL() {
   # Unquoted on purpose: KASM_DB_EXEC is a multi-word command prefix.
   # shellcheck disable=SC2086
   ${KASM_DB_EXEC:-docker exec kasm docker exec kasm_db} psql -U kasmapp -d kasm "$@"
+}
+
+# Public API call with the persistent key. Prints the JSON response; fails on
+# an HTTP error or when the response carries an error_message. The key is read
+# inside Python and never printed.
+kasm_api() {
+  python3 - "$1" "$2" "$API_KEY_FILE" "$KASM_URL" <<'PYEOF'
+import json, os, ssl, sys, urllib.error, urllib.request
+endpoint, body, keyfile, url = sys.argv[1:5]
+if not os.path.isfile(keyfile):
+    sys.stderr.write("ERR Kasm API key not found (%s). Nothing was deleted.\n" % keyfile)
+    sys.exit(1)
+creds = json.load(open(keyfile))
+payload = {**creds, **json.loads(body)}
+req = urllib.request.Request(url + "/api/public/" + endpoint,
+                             data=json.dumps(payload).encode("utf-8"),
+                             headers={"Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=120) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+except urllib.error.HTTPError as err:
+    sys.stderr.write("ERR %s answered HTTP %d\n" % (endpoint, err.code))
+    sys.exit(1)
+if "error_message" in data:
+    sys.stderr.write("ERR %s: %s\n" % (endpoint, data["error_message"]))
+    sys.exit(1)
+print(json.dumps(data))
+PYEOF
 }
 
 # Several workspaces may share one image (different editions). A workspace is
@@ -53,32 +84,41 @@ delete_one() {
   echo ">> Workspace: ${IMAGE_NAME}${WORKSPACE_NAME:+ (${WORKSPACE_NAME})}"
   echo "======================================================================"
 
-  local IMAGE_ID
-  if [ -n "$WORKSPACE_NAME" ]; then
-    IMAGE_ID=$(PSQL -t -c "SELECT image_id FROM images WHERE name = '${IMAGE_NAME}' AND friendly_name = '${WORKSPACE_NAME}';" | tr -d ' \n')
-  else
-    local COUNT
-    COUNT=$(PSQL -t -c "SELECT count(*) FROM images WHERE name = '${IMAGE_NAME}';" | tr -d ' \n')
-    if [ "${COUNT:-0}" -gt 1 ]; then
-      echo "ERR ${COUNT} workspaces use image ${IMAGE_NAME}. Set KASM_WORKSPACE_NAME to choose one." >&2
-      exit 1
-    fi
-    IMAGE_ID=$(PSQL -t -c "SELECT image_id FROM images WHERE name = '${IMAGE_NAME}';" | tr -d ' \n')
-  fi
+  # One fresh read per workspace: earlier deletions change the catalog.
+  local IMAGES SELECTED
+  IMAGES=$(kasm_api get_images '{}') || exit 1
+  # Tab-separated: API image_id, image_id with dashes (the profile directory
+  # name on disk), other workspaces on the same image, persistent profile path.
+  SELECTED=$(printf '%s' "$IMAGES" | IMG="$IMAGE_NAME" WS="$WORKSPACE_NAME" python3 -c '
+import json, os, sys, uuid
+images = json.load(sys.stdin)["images"]
+img, ws = os.environ["IMG"], os.environ["WS"]
+if ws:
+    match = [i for i in images if i.get("name") == img and i.get("friendly_name") == ws]
+else:
+    match = [i for i in images if i.get("name") == img]
+    if len(match) > 1:
+        sys.stderr.write("ERR %d workspaces use image %s. Set KASM_WORKSPACE_NAME to choose one.\n" % (len(match), img))
+        sys.exit(3)
+if not match:
+    sys.exit(0)
+target = match[0]
+others = [i for i in images if i.get("name") == img and i["image_id"] != target["image_id"]]
+print("\t".join([
+    target["image_id"],
+    str(uuid.UUID(target["image_id"])),
+    str(len(others)),
+    target.get("persistent_profile_path") or "",
+]))
+') || exit 1
 
-  if [ -z "$IMAGE_ID" ]; then
+  if [ -z "$SELECTED" ]; then
     echo "OK No workspace${WORKSPACE_NAME:+ named '${WORKSPACE_NAME}'} with image ${IMAGE_NAME} exists. Nothing to delete."
     return 0
   fi
 
-  # Other workspaces on the same image keep the Docker image and their sessions.
-  local OTHERS_SAME_IMAGE
-  OTHERS_SAME_IMAGE=$(PSQL -t -c "SELECT count(*) FROM images WHERE name = '${IMAGE_NAME}' AND image_id <> '${IMAGE_ID}';" | tr -d ' \n')
-
-  local PERSISTENT_PROFILE_PATH
-  PERSISTENT_PROFILE_PATH=$(PSQL -t -c \
-    "SELECT persistent_profile_path FROM images WHERE image_id = '${IMAGE_ID}';" | sed 's/^ *//;s/ *$//')
-
+  local IMAGE_ID IMAGE_ID_DASHED OTHERS_SAME_IMAGE PERSISTENT_PROFILE_PATH
+  IFS=$'\t' read -r IMAGE_ID IMAGE_ID_DASHED OTHERS_SAME_IMAGE PERSISTENT_PROFILE_PATH <<< "$SELECTED"
   echo "OK Workspace found: image_id=${IMAGE_ID}"
 
   # Close open sessions of this workspace first: if the Docker image is
@@ -108,7 +148,7 @@ delete_one() {
   # containers (same orphaned-row pattern as a RestartPolicy unless-stopped
   # surviving a restart with operational_status=running but no real
   # container behind it).
-  PSQL -c "DELETE FROM kasms WHERE image_id = '${IMAGE_ID}';" >/dev/null
+  PSQL -c "DELETE FROM kasms WHERE image_id = '${IMAGE_ID_DASHED}';" >/dev/null
 
   # Persistent profile directories are looked up on disk (glob inside the
   # DinD), not in the "kasms" table: that table only has ACTIVE/recent
@@ -120,12 +160,11 @@ delete_one() {
     echo "   persistent_profile_path: ${PERSISTENT_PROFILE_PATH} (stored on the agents, not checked here)"
   elif [ -n "$PERSISTENT_PROFILE_PATH" ]; then
     echo "   persistent_profile_path: ${PERSISTENT_PROFILE_PATH}"
-    # Note: the real directory on disk uses the image_id WITH dashes
-    # (Postgres' canonical uuid format, which is exactly what $IMAGE_ID
-    # already carries) — do not strip them.
+    # The real directory on disk uses the image_id WITH dashes (Postgres'
+    # canonical uuid format), so the dashed form is used here.
     local GLOB_PATH="${PERSISTENT_PROFILE_PATH/\{user_id\}/*}"
     GLOB_PATH="${GLOB_PATH/\{username\}/*}"
-    GLOB_PATH="${GLOB_PATH/\{image_id\}/$IMAGE_ID}"
+    GLOB_PATH="${GLOB_PATH/\{image_id\}/$IMAGE_ID_DASHED}"
     echo ""
     echo ">> Persistent profile directories found on disk (${GLOB_PATH}):"
     PERSISTED_DIRS=$(docker exec kasm sh -c "ls -d ${GLOB_PATH} 2>/dev/null" || true)
@@ -142,9 +181,21 @@ delete_one() {
   fi
 
   echo ""
-  echo ">> Deleting the workspace record from the database..."
-  PSQL -c "DELETE FROM images WHERE image_id = '${IMAGE_ID}';"
-  echo "OK Workspace '${IMAGE_NAME}'${WORKSPACE_NAME:+ (${WORKSPACE_NAME})} removed from Kasm's catalog."
+  echo ">> Removing the workspace from Kasm's catalog (public API delete_image)..."
+  kasm_api delete_image "{\"target_image\": {\"image_id\": \"${IMAGE_ID}\"}}" >/dev/null || {
+    echo "ERROR Kasm did not delete workspace '${IMAGE_NAME}'${WORKSPACE_NAME:+ (${WORKSPACE_NAME})}. Nothing else was removed for it." >&2
+    exit 1
+  }
+  # Verify through the API: a successful call must make the workspace disappear.
+  if kasm_api get_images '{}' | IMAGE_ID="$IMAGE_ID" python3 -c '
+import json, os, sys
+gone = all(i["image_id"] != os.environ["IMAGE_ID"] for i in json.load(sys.stdin)["images"])
+sys.exit(0 if gone else 1)'; then
+    echo "OK Workspace '${IMAGE_NAME}'${WORKSPACE_NAME:+ (${WORKSPACE_NAME})} removed from Kasm's catalog."
+  else
+    echo "ERROR delete_image returned success but the workspace is still listed by get_images." >&2
+    exit 1
+  fi
 
   if [ "$DELETE_PERSISTENT_DATA" = "true" ] && [ -n "$PERSISTED_DIRS" ]; then
     echo ""
@@ -179,7 +230,10 @@ delete_one() {
 if [ "$CLEAN_ALL" = "true" ]; then
   echo ">> KASM_CLEAN_ALL=true: ALL registered Kasm workspaces will be deleted."
   # One "image|workspace name" line per record: an image may appear several times.
-  ALL_IMAGES=$(PSQL -t -A -F'|' -c "SELECT name, friendly_name FROM images;" | sed 's/^ *//;s/ *$//' | grep -v '^$' || true)
+  ALL_IMAGES=$(kasm_api get_images '{}' | python3 -c '
+import json, sys
+for i in json.load(sys.stdin)["images"]:
+    print("%s|%s" % (i.get("name", ""), i.get("friendly_name", "")))')
   if [ -z "$ALL_IMAGES" ]; then
     echo "OK No workspace is registered. Nothing to delete."
   else

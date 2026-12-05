@@ -26,6 +26,23 @@ writers (`tests/test_cluster_csv.py`: columns, upsert, order, mode 600, atomic r
 `.credentials/`, secrets never on the command line) and a local run of the CSV tasks and of the preflight. No real-server
 end-to-end result of the cluster mode is recorded here yet.
 
+## Workspace delete through the public API (`kasm_workspace` absent)
+
+Checked on 2026-12-06 on the disposable Ubuntu 24.04 test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-workspace-delete-api`:
+
+| Case | Result |
+|---|---|
+| Delete a workspace that shares its image with another: catalog entry removed, image kept, other workspace and its session untouched | Passed |
+| Delete the last workspace of an image with its session open: session closed, profile directories and DinD image removed | Passed |
+| Repeat the delete on an empty catalog: `Nothing to delete`, `changed=0` | Passed |
+| Two workspaces on one image, no name given: refused, nothing deleted | Passed |
+| `clean_all` with two workspaces: both removed, image kept until the last one | Passed |
+| API key missing: refused with a clear message, nothing deleted, key restored | Passed |
+| `delete_persistent_data=false`: profile file kept, warning printed | Passed |
+| `dind_cleanup=false` (manager path): catalog entry removed, DinD image and profiles untouched | Passed |
+
+Session containers and the `kasms` rows are still cleaned with SQL; that is the next functionality.
+
 ## Automated checks
 
 CI and the release workflow run:
