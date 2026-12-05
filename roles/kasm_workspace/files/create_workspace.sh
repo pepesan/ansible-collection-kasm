@@ -40,6 +40,9 @@ esac
 # directory across sessions. Must contain {username} or {user_id}. Empty = no
 # persistence. Grouped under the "profile" family of settings.
 PERSISTENT_PROFILE_PATH="${KASM_PERSISTENT_PROFILE_PATH:-}"
+# Changing the profile path of an existing workspace is opt-in (see
+# converge_workspace): it does not move the directories already on disk.
+UPDATE_PROFILE_PATH="${KASM_UPDATE_PROFILE_PATH:-false}"
 
 # Session Staging (optional): pre-warms N containers of this workspace so
 # they're ready before a user connects, instead of a cold start on request.
@@ -128,6 +131,140 @@ configure_staging() {
       expiration = EXCLUDED.expiration;
   "
   echo "OK Staging configured: ${STAGING_NUM_SESSIONS} pre-warmed session(s), expiration ${STAGING_EXPIRATION_HOURS}h."
+}
+
+# Converges an EXISTING workspace in place through the public API
+# (update_image, verified on Kasm 1.19.0): same image_id, so its persistent
+# profile and the sessions of other workspaces are kept. Only the fields that
+# differ are sent, in one call. Sessions already open keep the values they were
+# created with; new sessions use the new ones.
+#
+# Empty optional values (category, session time limit, profile path) mean "not
+# managed": they never clear an existing value.
+# Changing the profile path of a workspace that already has profiles needs
+# KASM_UPDATE_PROFILE_PATH=true, and it does NOT move the existing directories.
+converge_workspace() {
+  local IMAGE_ID="$1" OUT
+  OUT=$(KASM_URL="$KASM_URL" API_KEY="$API_KEY" API_KEY_SECRET="$API_KEY_SECRET" \
+    IMAGE_ID="$IMAGE_ID" WORKSPACE_NAME="$WORKSPACE_NAME" WORKSPACE_DESC="$WORKSPACE_DESC" \
+    CORES="$CORES" MEMORY="$MEMORY" GPU_COUNT="$GPU_COUNT" PRIVILEGED="$PRIVILEGED" \
+    ENABLED_PY="$ENABLED_PY" CATEGORY="$CATEGORY" SESSION_TIME_LIMIT="$SESSION_TIME_LIMIT" \
+    PERSISTENT_PROFILE_PATH="$PERSISTENT_PROFILE_PATH" UPDATE_PROFILE_PATH="$UPDATE_PROFILE_PATH" \
+    python3 - <<'PYEOF'
+import json, os, ssl, sys, urllib.request
+
+env = os.environ
+API = env["KASM_URL"] + "/api/public/"
+CREDS = {"api_key": env["API_KEY"], "api_key_secret": env["API_KEY_SECRET"]}
+# Localhost, self-signed certificate of the Kasm instance on this same host.
+CTX = ssl._create_unverified_context()
+
+
+def call(endpoint, body):
+    req = urllib.request.Request(
+        API + endpoint,
+        data=json.dumps({**CREDS, **body}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, context=CTX, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def warn(text):
+    print("WARNING " + text, file=sys.stderr)
+
+
+image_id = env["IMAGE_ID"]
+images = call("get_images", {}).get("images", [])
+cur = next((i for i in images if i.get("image_id") == image_id), None)
+if cur is None:
+    print("ERR workspace " + image_id + " not found", file=sys.stderr)
+    sys.exit(1)
+
+target = {"image_id": image_id}
+changes = []
+
+
+def want(field, value, current, label=None):
+    if value != current:
+        target[field] = value
+        changes.append("%s %s -> %s" % (label or field, current, value))
+
+
+want("cores", float(env["CORES"]), cur.get("cores"))
+want("memory", int(env["MEMORY"]), cur.get("memory_bytes"), "memory_bytes")
+want("gpu_count", int(env["GPU_COUNT"]), cur.get("gpu_count"))
+want("enabled", env["ENABLED_PY"] == "True", cur.get("enabled"))
+want("description", env["WORKSPACE_DESC"], cur.get("description"))
+
+if env["SESSION_TIME_LIMIT"]:
+    want("session_time_limit", int(env["SESSION_TIME_LIMIT"]), cur.get("session_time_limit"))
+
+if env["CATEGORY"] and env["CATEGORY"] not in (cur.get("categories") or []):
+    # update_image rejects "categories" (HTTP 500 on Kasm 1.19.0): not converged.
+    warn("category '%s' is not converged on an existing workspace (Kasm's update_image "
+         "rejects it). Set it in the admin panel." % env["CATEGORY"])
+
+# update_image does not keep persistent_profile_path when it is not sent (a
+# partial update sets it to null), so it is always sent: the new value only
+# when the flag allows it, otherwise the one already stored.
+profile = env["PERSISTENT_PROFILE_PATH"]
+stored_profile = cur.get("persistent_profile_path")
+if profile and profile != (stored_profile or "") and env["UPDATE_PROFILE_PATH"] == "true":
+    warn("profile path changed to %s. Existing profile directories were NOT moved." % profile)
+    target["persistent_profile_path"] = profile
+    changes.append("persistent_profile_path %s -> %s" % (stored_profile, profile))
+elif profile and profile != (stored_profile or ""):
+    warn("persistent profile path differs (current '%s', wanted '%s'). Not changed: set "
+         "KASM_UPDATE_PROFILE_PATH=true to apply it (existing directories are not moved)."
+         % (stored_profile or "none", profile))
+    target["persistent_profile_path"] = stored_profile
+elif stored_profile:
+    target["persistent_profile_path"] = stored_profile
+
+# privileged lives inside run_config. Edit a copy of the stored one so the
+# environment and any other key set in the UI are kept, and keep the
+# /dev/null -> renderD128 volume as create_image adds it.
+stored_rc = cur.get("run_config") or {}
+run_config = dict(stored_rc)
+privileged = env["PRIVILEGED"] == "True"
+run_config["privileged"] = privileged
+volumes = dict(run_config.get("volumes") or {})
+if privileged and int(env["GPU_COUNT"]) == 0:
+    volumes["/dev/null"] = {
+        "bind": "/dev/dri/renderD128", "mode": "rw", "uid": 1000, "gid": 1000,
+        "required": True, "skip_check": True,
+    }
+else:
+    volumes.pop("/dev/null", None)
+if volumes:
+    run_config["volumes"] = volumes
+else:
+    run_config.pop("volumes", None)
+if run_config != stored_rc:
+    target["run_config"] = json.dumps(run_config)
+    changes.append("privileged %s -> %s" % (bool(stored_rc.get("privileged")), privileged))
+
+if not changes:
+    print("UNCHANGED")
+    sys.exit(0)
+
+resp = call("update_image", {"target_image": target})
+if "image" not in resp:
+    print("ERR update_image failed: " + str(resp.get("error_message") or "unexpected response"), file=sys.stderr)
+    sys.exit(1)
+print("UPDATED " + ", ".join(changes))
+PYEOF
+  ) || { echo "ERROR could not converge workspace '${WORKSPACE_NAME}' (see the message above)" >&2; exit 1; }
+
+  case "$OUT" in
+    UNCHANGED)
+      echo "OK Workspace '${WORKSPACE_NAME}' with image ${IMAGE_NAME} is already configured. Skipping creation." ;;
+    UPDATED\ *)
+      echo "OK Workspace '${WORKSPACE_NAME}' updated: ${OUT#UPDATED } (same image_id). Sessions already open keep their previous values: close and reopen them to apply the new settings." ;;
+    *)
+      echo "ERROR unexpected convergence result: ${OUT}" >&2; exit 1 ;;
+  esac
 }
 
 # Launches a session of this workspace for AUTOSTART_USER through the public
@@ -281,7 +418,7 @@ NAME_MATCH_ID=$(printf '%s' "$MATCHES" | cut -f2)
 NAME_MATCH_IMAGE=$(printf '%s' "$MATCHES" | cut -f3)
 
 if [ -n "$SAME_ID" ]; then
-  echo "OK Workspace '${WORKSPACE_NAME}' with image ${IMAGE_NAME} is already configured. Skipping creation."
+  converge_workspace "$SAME_ID"
   configure_staging "$SAME_ID"
   autostart_session
   exit 0

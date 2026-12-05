@@ -96,6 +96,30 @@ imagen a un workspace nuevo que reutilice el mismo `image_id`. Poner a
 `false` para conservarlos (ej. al reinstalar un workspace mantenido el home
 de los usuarios).
 
+## Cambiar el tamaño de un workspace
+
+Vuelve a ejecutar `present` con los valores nuevos. El rol localiza el workspace por imagen y nombre y actualiza solo lo que difiere, conservando su `image_id`, su perfil persistente y las sesiones de otros workspaces:
+
+```bash
+ansible-playbook -i inventory pepesan.kasm.kasm_workspace \
+  -e kasm_workspace_state=present \
+  -e kasm_workspace_image=pepesan/mi-ubuntu-resolute-kasm:1.0 \
+  -e '{"kasm_workspace_name": "Taller"}' \
+  -e kasm_workspace_cores=6 -e kasm_workspace_memory_gb=16
+```
+
+- **Pasa siempre el tamaño que quieres en cada ejecución.** Si omites la variable se aplican los valores por defecto (4 cores, 8 GB), y el workspace se redimensiona a ellos.
+- Las sesiones ya abiertas conservan los valores con los que nacieron. Cierra la sesión y abre otra para aplicar el nuevo tamaño.
+- Cambiar `kasm_workspace_profile_path` en un workspace existente exige `-e kasm_workspace_update_profile_path=true`. No mueve los directorios de perfil que ya están en disco.
+- La categoría no se actualiza en un workspace existente; asígnala desde el panel de administración.
+- Dimensionado: Kasm reserva cores y memoria de cada sesión en el host y rechaza con «No Agent slots available» lo que no cabe. Deja unos 2,3 GB de RAM y algunos cores para el propio Kasm.
+- Alternativa, recrear (borrar y crear conservando la imagen):
+
+```bash
+# borrar: conserva la imagen de Docker y, con el perfil, los datos persistentes
+-e kasm_workspace_state=absent -e kasm_workspace_delete_persistent_data=false -e kasm_workspace_delete_image=false
+```
+
 ## Ejemplo
 
 
