@@ -5,6 +5,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `kasm_workspace` `absent` removes the catalog entry with Kasm's public API (`delete_image`) and reads the workspaces with `get_images`. The SQL on `images` is gone. Closing the sessions and the `kasms` cleanup still use SQL (next change).
+
 ## [0.2.3] - 2026-11-16
 
 ### Added
