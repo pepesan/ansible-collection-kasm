@@ -169,6 +169,26 @@ Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `f
 | Persistent profile set: the autostart session mounts `/profiles/<user>/<image_id>` at `/home/kasm-user` | Passed |
 | Delete the workspace with its autostart session open: session closed through the API, workspace removed | Passed |
 
+## Release 0.3.0 test run: uninstall, reinstall and agent registry (2026-12-06)
+
+Run on disposable LXD VMs (Kasm 1.19.0, no-TLS) with the `release/0.3.0` code: an all-in-one node and a manager with two agents, on Ubuntu 26.04 and Debian 13. Real server addresses and credentials are excluded.
+
+| Case | Result |
+|---|---|
+| All-in-one install from scratch, then a second run: `changed=0`; persistent-profile workspace and running session | Passed |
+| All-in-one uninstall, then reinstall over the existing `kasm_dir` (play recap `failed=0`) | Passed |
+| Cluster install (manager plus two agents); second pass `changed=0` | Passed, with one transient `changed=2` in `kasm_server` on the second pass of one agent; not reproduced in the next two passes, cause not established |
+| Manager uninstall; second run `changed=0` | Passed |
+| Agent uninstall and reinstall, both agents: the agent's row is removed from the manager registry before the uninstall ends; no duplicate row after the reinstall | Passed |
+| Reboot with an active session: the session returns to `running` on both nodes | Passed |
+| Restart of the `kasm` container with the session open: the database still reports `running` and the session container is gone; the recovery units bring the session back only when started by hand | Documented as a known limit |
+| `kasm_agent` AGT-07: the manager reaches port 443 of the agent, another agent is blocked; a second run `changed=0` | Passed; persistence through a Docker restart not verified |
+| Release workflow dry run (manual run on the release branch): all jobs passed, Galaxy publication skipped | Passed |
+
+Not run in this cycle: the all-in-one node with TLS, and the Contabo node.
+
+Known limits are listed in the 0.3.0 entry of the [CHANGELOG](CHANGELOG.md).
+
 ## Automated checks
 
 CI and the release workflow run:
