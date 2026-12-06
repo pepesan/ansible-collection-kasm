@@ -58,6 +58,19 @@ Checked on 2026-12-06 on the disposable Ubuntu 24.04 test VM (Kasm 1.19.0, no-TL
 Observed: right after a workspace is recreated, `request_kasm` answered `No resources are available to create the requested Kasm` once; it worked after about a minute. The first session check in the test was therefore a false negative and was repeated.
 
 
+## Session Staging through the public API (`kasm_workspace`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-workspace-staging-api`. The zone hostname was changed only for the positive cases, through `update_zone`, and restored to `$request_host$` afterwards.
+
+| Case | Result |
+|---|---|
+| Staging requested while the zone uses `$request_host$`: warning, no config created, workspace still created | Passed |
+| Zone with a fixed hostname, staging requested: config created (1 pre-warmed session, 24 h) | Passed |
+| Same workspace, 2 pre-warmed sessions: the existing config is updated, no duplicate | Passed |
+| Delete the workspace that has a staging config: workspace and staging config removed | Passed |
+| Delete a workspace with an open session after the change (F2 path regression) | Passed |
+| Standby (pre-warmed) session rows, and closing them through `destroy_kasm` without a `user_id` | Not tested: no standby row appeared within 8 minutes on the test node, although the config was active |
+
 ## Automated checks
 
 CI and the release workflow run:

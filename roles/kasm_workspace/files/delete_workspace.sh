@@ -127,7 +127,9 @@ import json, os, sys, uuid
 want = os.environ["IMAGE_ID"].replace("-", "").lower()
 for k in json.load(sys.stdin)["kasms"]:
     if str(k.get("image_id", "")).replace("-", "").lower() == want:
-        print("\t".join([k["kasm_id"], str(uuid.UUID(k["user_id"]))]))
+        # Rows without a user (for example staging pre-warms) send kasm_id alone.
+        uid = k.get("user_id") or ""
+        print("\t".join([k["kasm_id"], str(uuid.UUID(uid)) if uid else ""]))
 ') || exit 1
   if [ -z "$SESSIONS" ]; then
     echo "OK No active sessions of this workspace."
@@ -135,7 +137,9 @@ for k in json.load(sys.stdin)["kasms"]:
     local KASM_ID USER_ID CLOSED=0
     while IFS=$'\t' read -r KASM_ID USER_ID; do
       [ -z "$KASM_ID" ] && continue
-      kasm_api destroy_kasm "{\"user_id\": \"${USER_ID}\", \"kasm_id\": \"${KASM_ID}\"}" >/dev/null || {
+      local BODY="{\"kasm_id\": \"${KASM_ID}\"}"
+      [ -n "$USER_ID" ] && BODY="{\"user_id\": \"${USER_ID}\", \"kasm_id\": \"${KASM_ID}\"}"
+      kasm_api destroy_kasm "$BODY" >/dev/null || {
         echo "ERROR Kasm did not close session ${KASM_ID}. Workspace '${IMAGE_NAME}' was not deleted." >&2
         exit 1
       }

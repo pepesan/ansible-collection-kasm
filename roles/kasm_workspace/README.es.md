@@ -7,20 +7,15 @@ Crea o borra un workspace de Kasm (una imagen registrada), elegido vía
 (ejecutar antes [`kasm`](../kasm/README.es.md)).
 
 No cubierto por ningún rol ni collection de Galaxy. La API pública de Kasm
-cubre más de lo que se asumió al principio: la creación del workspace
-(`create_image`) y la comprobación de existencia (`get_images`) ya usan la
-API. Sigue siendo SQL directo: borrar un workspace (no existe endpoint
-público `delete_image`), y la resolución de zona para el Session Staging
-(no existe endpoint público `get_zones`). El staging en sí **sí** tiene API
-pública (`create_staging_config`/`update_staging_config`) — todavía no
-migrado porque no se ha verificado el esquema exacto del payload contra una
-instancia real; queda como pendiente (ver el plan de la sesión). Esta
-mezcla de llamadas API y SQL directo es la razón de que
-`files/create_workspace.sh` y `files/delete_workspace.sh` se mantengan como
-scripts bash envueltos por el rol en vez de reescribirse como tasks
-`ansible.builtin.uri` — la lógica (bootstrap de API key con flock, staging
-condicional, parseo de respuestas) es demasiado compleja para que eso
-simplifique nada.
+cubre el ciclo de vida de un workspace: creación (`create_image`), existencia
+y lecturas (`get_images`), actualización (`update_image`), borrado
+(`delete_image`), sesiones (`get_kasms`, `destroy_kasm`), zonas (`get_zones`)
+y Session Staging (`get_staging_configs`, `create_staging_config`,
+`update_staging_config`). Sigue habiendo SQL directo para el bootstrap de la
+API key y para las búsquedas del autostart en `files/create_workspace.sh`.
+Los scripts se mantienen como bash envueltos por el rol en vez de tasks
+`ansible.builtin.uri`: el bootstrap de la API key (bloqueo de fichero) y el
+parseo de respuestas son demasiado complejos para que eso simplifique algo.
 
 ## Grupos de variables
 
