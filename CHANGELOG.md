@@ -5,9 +5,23 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `kasm_workspace` converges an existing workspace in place (same `image_id`): `present` with new `kasm_workspace_cores`, `kasm_workspace_memory_gb`, `kasm_workspace_privileged`, `kasm_workspace_gpu_count`, `kasm_workspace_description`, `kasm_workspace_enabled` or `kasm_workspace_session_time_limit` updates only the fields that differ, through Kasm's public `update_image`. Sessions and profiles of other workspaces are not touched.
+- `kasm_workspace_update_profile_path` (default `false`): applies `kasm_workspace_profile_path` to a workspace that already exists. It does not move the profile directories already on disk.
+- `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
+
 ### Changed
 - `kasm_workspace` `absent` removes the catalog entry with Kasm's public API (`delete_image`) and reads the workspaces with `get_images`. The SQL on `images` is gone.
 - `kasm_workspace` `absent` closes the sessions of the workspace with `get_kasms` and `destroy_kasm` instead of `docker rm -f` and `DELETE FROM kasms`. Only the sessions of that workspace (matched by `image_id`) are closed, so another workspace that shares the image keeps its sessions. The manager path (`kasm_workspace_dind_cleanup: false`) now closes them too; before, it left them alone. The script no longer runs SQL.
+- **Behaviour change:** `present` on an existing workspace now applies the cores and memory it receives. The role defaults are 2 cores and 4 GB, so a run that does not pass them resizes the existing workspace to 2 cores / 4 GB. Pass the size you want on every run, or set it in the inventory or playbook.
+- Converging an existing workspace whose `kasm_workspace_profile_path` differs does not change the profile unless `kasm_workspace_update_profile_path=true`.
+
+### Known limits
+- The category of an existing workspace is not converged (`update_image` rejects `categories` with HTTP 500 on Kasm 1.19.0); a warning is printed.
+- Sessions already open keep the values they were created with; close and reopen the session to apply them.
+
+### Fixed
+- Re-running `kasm_workspace` on an existing workspace no longer silently ignores a different size; the change is reported in the output.
 
 ## [0.2.3] - 2026-11-16
 

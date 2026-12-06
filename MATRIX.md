@@ -26,6 +26,22 @@ writers (`tests/test_cluster_csv.py`: columns, upsert, order, mode 600, atomic r
 `.credentials/`, secrets never on the command line) and a local run of the CSV tasks and of the preflight. No real-server
 end-to-end result of the cluster mode is recorded here yet.
 
+## Workspace resize in place (`kasm_workspace`, unreleased)
+
+Checked end to end on 2026-12-05 on a disposable Ubuntu 24.04 LXD VM (8 vCPU, 20 GiB, Kasm 1.19.0, no-TLS install, role checkout from `feat/converger-workspace`):
+
+| Case | Result |
+|---|---|
+| Create 2 cores / 4 GB, open a session, write a file in the persistent home, close the session | Passed |
+| `present` to 6 cores / 16 GB: same `image_id`, image not downloaded again, new session with `Memory=17179869184` and `CpuShares=6144`, file still there | Passed |
+| Second identical `present` | Passed (`changed=0`) |
+| Two workspaces on the same image: resizing one leaves the other unchanged | Passed |
+| Delete with `kasm_workspace_delete_image=false`: image kept in DinD, next `present` does not pull it | Passed |
+| Session opened before a resize keeps its limits | Passed |
+| `privileged` on and off through `present`: `environment` kept, `/dev/null` volume added and removed | Passed |
+
+Known limits: category is not converged on existing workspaces (`update_image` rejects `categories`); the profile path is only changed with `kasm_workspace_update_profile_path=true`.
+
 ## Workspace delete through the public API (`kasm_workspace` absent)
 
 Checked on 2026-12-06 on the disposable Ubuntu 24.04 test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-workspace-delete-api`:

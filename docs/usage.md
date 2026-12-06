@@ -155,7 +155,7 @@ Images that run Docker inside the session (DinD) need `-e kasm_workspace_privile
 |---|---|---|
 | `kasm_workspace_image` | the default image (when creating) | Docker image of the workspace |
 | `kasm_workspace_name` | `Core Ubuntu Resolute` with the default image, required otherwise | Name shown in Kasm |
-| `kasm_workspace_cores` / `kasm_workspace_memory_gb` | `4` / `8` | Resources per session |
+| `kasm_workspace_cores` / `kasm_workspace_memory_gb` | `2` / `4` | Resources per session. Applied on every `present` run: an existing workspace is resized to them if they are not passed |
 | `kasm_workspace_privileged` | `false` | Needed for Docker inside the session |
 | `kasm_workspace_state` | `present` | `present` or `absent` |
 
