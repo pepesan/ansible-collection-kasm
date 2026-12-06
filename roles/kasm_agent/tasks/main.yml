@@ -252,6 +252,24 @@
   when:
     - not kasm_agent_marker_stat.stat.exists
     - kasm_agent_verify_result.rc | default(0) != 0
+# kasm.service is Requires=docker.service: stopping Docker stops it, and nothing
+# starts it again when Docker comes back, so the agent stays down (and its
+# heartbeats stale) until someone runs systemctl start by hand. A Wants link from
+# docker.service makes Docker start it again, as kasm-agent-443.service does.
+- name: Ensure the Docker wants directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants
+    state: directory
+    mode: "0755"
+
+- name: Start kasm.service when Docker starts
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants/kasm.service
+    src: /etc/systemd/system/kasm.service
+    state: link
+  register: kasm_agent_docker_wants
+  notify: Reload systemd
+
 
 - name: Restrict agent TCP 443 to the manager when requested
   ansible.builtin.include_tasks: firewall.yml

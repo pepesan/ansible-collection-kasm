@@ -8,6 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 - `kasm_agent`: a registration failed with a wrong `kasm_manager_token` no longer leaves the agent half installed. The containers the failed install started are removed, along with `kasm.service` and the install directory, and the run fails. Before, the next run found the containers up, skipped the installer and kept failing with 401 for good. Run the role again with the right token.
 - `kasm_agent`: the manager's TCP 443 is checked before installing, so an unreachable manager fails in seconds with its hostname in the message, instead of after about nine minutes of installer retries.
+- `kasm_agent`: `kasm.service` starts again when Docker starts. Before, stopping Docker stopped the agent and nothing started it afterwards, so the heartbeats went stale until someone ran `systemctl start kasm.service`. A `Wants` link from `docker.service` fixes it; `kasm_uninstall` removes the link.
 
 ### Changed
 - `kasm_uninstall` (layout `agent`) removes the agent's registration from the manager database after its containers are gone, so a reinstall does not leave a `missing` row next to the new one. It runs SQL on the manager's `kasm_db` (`servers` and `server_image_slots`) because Kasm 1.19 has no verified API to delete a server; the delete stops with an error, and removes nothing, if the server still has sessions, assignments or images. Controlled by `kasm_uninstall_deregister` (default `true`), `kasm_uninstall_manager_host` and `kasm_uninstall_agent_hostname`.
