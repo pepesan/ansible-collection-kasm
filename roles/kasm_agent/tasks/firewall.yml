@@ -1,4 +1,6 @@
 ---
+# Docker-published ports bypass INPUT-only rules (UFW and firewalld included),
+# so the restriction lives in DOCKER-USER and is reapplied when Docker starts.
 - name: Resolve manager address from the agent host
   ansible.builtin.command:
     argv:
@@ -16,103 +18,40 @@
     kasm_agent_manager_ip: >-
       {{ kasm_agent_manager_resolution.stdout_lines[0].split()[0] }}
 
-- name: Detect UFW firewall
-  ansible.builtin.command: command -v ufw
-  args:
-    executable: /bin/sh
-  register: kasm_agent_ufw
-  changed_when: false
-  failed_when: false
+- name: Install the HTTPS restriction script
+  ansible.builtin.copy:
+    src: restrict_443_manager.sh
+    dest: /usr/local/sbin/kasm-restrict-443
+    mode: "0755"
 
-- name: Detect firewalld
-  ansible.builtin.command: command -v firewall-cmd
-  args:
-    executable: /bin/sh
-  register: kasm_agent_firewalld
-  changed_when: false
-  failed_when: false
+- name: Reapply the HTTPS restriction when Docker starts
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/kasm-agent-443.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Restrict public HTTPS of the Kasm agent to the manager
+      After=docker.service
+      Requires=docker.service
 
-- name: Detect iptables
-  ansible.builtin.command: command -v iptables
-  args:
-    executable: /bin/sh
-  register: kasm_agent_iptables
-  changed_when: false
-  failed_when: false
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/kasm-restrict-443 {{ ansible_facts['default_ipv4']['interface'] }} {{ kasm_agent_manager_ip }}
 
-- name: Allow HTTPS from manager in UFW
-  community.general.ufw:
-    rule: allow
-    port: "443"
-    proto: tcp
-    from_ip: "{{ kasm_agent_manager_ip }}"
-    insert: 1
-    state: enabled
-  when: kasm_agent_ufw.rc == 0
+      [Install]
+      WantedBy=docker.service
 
-- name: Deny other HTTPS sources in UFW
-  community.general.ufw:
-    rule: deny
-    port: "443"
-    proto: tcp
-    insert: 2
-    state: enabled
-  when: kasm_agent_ufw.rc == 0
+- name: Enable the HTTPS restriction at Docker startup
+  ansible.builtin.systemd_service:
+    name: kasm-agent-443.service
+    enabled: true
+    daemon_reload: true
 
-- name: Add HTTPS source rule to firewalld
-  ansible.posix.firewalld:
-    rich_rule: >-
-      rule family="ipv4" source address="{{ kasm_agent_manager_ip }}"
-      port port="443" protocol="tcp" accept
-    permanent: true
-    immediate: true
-    state: enabled
-  when:
-    - kasm_agent_ufw.rc != 0
-    - kasm_agent_firewalld.rc == 0
-- name: Deny HTTPS from other IPv4 sources in firewalld
-  ansible.posix.firewalld:
-    rich_rule: >-
-      rule family="ipv4" source NOT address="{{ kasm_agent_manager_ip }}"
-      port port="443" protocol="tcp" drop
-    permanent: true
-    immediate: true
-    state: enabled
-  when:
-    - kasm_agent_ufw.rc != 0
-    - kasm_agent_firewalld.rc == 0
-
-- name: Add iptables HTTPS source rule
-  ansible.builtin.iptables:
-    chain: INPUT
-    protocol: tcp
-    destination_port: "443"
-    source: "{{ kasm_agent_manager_ip }}"
-    jump: ACCEPT
-    action: insert
-    rule_num: "1"
-  when:
-    - kasm_agent_ufw.rc != 0
-    - kasm_agent_firewalld.rc != 0
-    - kasm_agent_iptables.rc == 0
-
-- name: Add iptables HTTPS deny rule for other sources
-  ansible.builtin.iptables:
-    chain: INPUT
-    protocol: tcp
-    destination_port: "443"
-    jump: DROP
-  when:
-    - kasm_agent_ufw.rc != 0
-    - kasm_agent_firewalld.rc != 0
-    - kasm_agent_iptables.rc == 0
-
-- name: Report missing firewall tool
-  ansible.builtin.debug:
-    msg: >-
-      kasm_agent_restrict_443_to_manager is enabled, but no supported firewall
-      tool (ufw, firewalld, iptables) is installed; no restriction was applied.
-  when:
-    - kasm_agent_ufw.rc != 0
-    - kasm_agent_firewalld.rc != 0
-    - kasm_agent_iptables.rc != 0
+- name: Apply the HTTPS restriction without restarting Docker
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/kasm-restrict-443
+      - "{{ ansible_facts['default_ipv4']['interface'] }}"
+      - "{{ kasm_agent_manager_ip }}"
+  register: kasm_agent_443_result
+  changed_when: "'CHANGED' in kasm_agent_443_result.stdout"
