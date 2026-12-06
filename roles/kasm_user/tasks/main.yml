@@ -1,6 +1,7 @@
 ---
-# User CRUD uses Kasm's public API. Optional group membership uses the same
-# Postgres relation as kasm_group, because create_user does not grant groups.
+# User CRUD and group membership both use Kasm's public API (create_user,
+# delete_user, get_users, get_groups, add_user_group). Nothing here touches
+# the database.
 
 - name: Ensure kasm_user_username is set
   ansible.builtin.fail:
@@ -50,6 +51,38 @@
   ansible.builtin.set_fact:
     kasm_user_existing: "{{ kasm_user_list.json.users | selectattr('username', 'equalto', kasm_user_username) | list | first | default(None) }}"
 
+# Resolved before anything is created, so a mistyped group name fails the run
+# without leaving a user behind.
+- name: List Kasm groups to resolve the requested group
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_groups"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_user_api_key }}"
+      api_key_secret: "{{ kasm_user_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_user_groups
+  changed_when: false
+  when: kasm_user_state == "present" and kasm_user_group_name | length > 0
+  no_log: true
+
+- name: Resolve the requested group by its exact name
+  ansible.builtin.set_fact:
+    kasm_user_group_matches: "{{ kasm_user_groups.json.groups | selectattr('name', 'equalto', kasm_user_group_name) | list }}"
+  when: kasm_user_state == "present" and kasm_user_group_name | length > 0
+
+- name: Fail if the requested group does not exist exactly once
+  ansible.builtin.fail:
+    msg: >-
+      Kasm group "{{ kasm_user_group_name }}" matches {{ kasm_user_group_matches | length }}
+      groups (expected exactly 1). Create the group first (kasm_group) or fix kasm_user_group_name.
+  when:
+    - kasm_user_state == "present"
+    - kasm_user_group_name | length > 0
+    - kasm_user_group_matches | length != 1
+
 - name: Create the user
   ansible.builtin.uri:
     url: "{{ kasm_url }}/api/public/create_user"
@@ -96,44 +129,80 @@
     - kasm_user_existing is not none
   no_log: true
 
-- name: Resolve the user's requested group
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT group_id FROM groups WHERE name = convert_from(decode('{{ kasm_user_group_name | b64encode }}', 'base64'), 'UTF8');"
-  register: kasm_user_group_id
-  changed_when: false
-  failed_when: kasm_user_group_id.rc != 0 or kasm_user_group_id.stdout | trim == ""
-  when: kasm_user_state == "present" and kasm_user_group_name | length > 0
-
-- name: Check existing user membership
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT count(*) FROM user_groups ug JOIN users u ON u.user_id = ug.user_id
-    WHERE u.username = convert_from(decode('{{ kasm_user_username | b64encode }}', 'base64'), 'UTF8')
-    AND ug.group_id = '{{ kasm_user_group_id.stdout | trim }}';"
-  register: kasm_user_group_membership
+# Re-read after create/delete: a newly created user has no user_id or groups
+# in the list read above.
+- name: List Kasm users again to check group membership
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_users"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_user_api_key }}"
+      api_key_secret: "{{ kasm_user_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_user_list_after
   changed_when: false
   when: kasm_user_state == "present" and kasm_user_group_name | length > 0
+  no_log: true
 
-- name: Add user to the requested group
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -c
-    "INSERT INTO user_groups (user_id, group_id)
-    SELECT u.user_id, '{{ kasm_user_group_id.stdout | trim }}'
-    FROM users u WHERE u.username = convert_from(decode('{{ kasm_user_username | b64encode }}', 'base64'), 'UTF8');"
+- name: Find this user and its group membership
+  ansible.builtin.set_fact:
+    kasm_user_after: "{{ kasm_user_list_after.json.users | selectattr('username', 'equalto', kasm_user_username) | list | first }}"
+    kasm_user_member_of_group: >-
+      {{ kasm_user_group_matches[0].group_id | replace('-', '') | lower
+         in (kasm_user_list_after.json.users
+             | selectattr('username', 'equalto', kasm_user_username) | list | first).groups
+            | map(attribute='group_id') | map('replace', '-', '') | map('lower') | list }}
+  when: kasm_user_state == "present" and kasm_user_group_name | length > 0
+
+- name: Add the user to the requested group
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/add_user_group"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_user_api_key }}"
+      api_key_secret: "{{ kasm_user_api_key_secret }}"
+      target_user:
+        user_id: "{{ kasm_user_after.user_id }}"
+      target_group:
+        group_id: "{{ kasm_user_group_matches[0].group_id }}"
+    validate_certs: false
+    status_code: 200
+  # Kasm answers 400 for a user who is already a member, so the add is gated above.
   changed_when: true
   when:
     - kasm_user_state == "present"
     - kasm_user_group_name | length > 0
-    - kasm_user_group_membership.stdout | trim == "0"
+    - not kasm_user_member_of_group
+  no_log: true
 
-- name: Verify requested user membership
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT count(*) FROM user_groups ug JOIN users u ON u.user_id = ug.user_id
-    WHERE u.username = convert_from(decode('{{ kasm_user_username | b64encode }}', 'base64'), 'UTF8')
-    AND ug.group_id = '{{ kasm_user_group_id.stdout | trim }}';"
-  register: kasm_user_group_verify
+- name: Verify the requested group membership
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_users"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_user_api_key }}"
+      api_key_secret: "{{ kasm_user_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_user_list_verify
   changed_when: false
-  failed_when: kasm_user_group_verify.rc != 0 or kasm_user_group_verify.stdout | trim != "1"
-  when: kasm_user_state == "present" and kasm_user_group_name | length > 0
+  when:
+    - kasm_user_state == "present"
+    - kasm_user_group_name | length > 0
+  no_log: true
+
+- name: Fail if the user is still not in the requested group
+  ansible.builtin.fail:
+    msg: "User {{ kasm_user_username }} is not a member of group {{ kasm_user_group_name }} after add_user_group"
+  when:
+    - kasm_user_state == "present"
+    - kasm_user_group_name | length > 0
+    - >-
+      kasm_user_group_matches[0].group_id | replace('-', '') | lower
+      not in (kasm_user_list_verify.json.users
+              | selectattr('username', 'equalto', kasm_user_username) | list | first).groups
+              | map(attribute='group_id') | map('replace', '-', '') | map('lower') | list

@@ -112,6 +112,21 @@ Kasm's server log: `AttributeError: 'list' object has no attribute 'split'` (`pa
 | Create a new workspace with a category | Passed |
 | Delete both workspaces | Passed |
 
+## Group membership through the public API (`kasm_user`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-user-api`. The group `Alumnos` was created with `kasm_group` (still SQL, migrated in F6).
+
+| Case | Result |
+|---|---|
+| New user `f5a@kasm.local` with group `Alumnos`: created and added, `changed=2` | Passed |
+| Rerun the same user and group: nothing created or added, `changed=0` | Passed |
+| Existing user `pruebaconv` (already in `All Users`) without the group: added, `changed=1` | Passed |
+| Group name that matches no group (`NoExiste`): fails before creating the user, no user left behind | Passed |
+| `absent` with a group name set: the group is ignored and the user is deleted | Passed |
+| `get_groups` returns the group created by the SQL role, with its exact name and `group_id` | Passed |
+
+Kasm answers 400 when a user is already a member (add) or is not one (remove), so the role checks membership first.
+
 ## Autostart through the public API (`kasm_workspace`)
 
 Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-workspace-autostart-api`:
