@@ -14,6 +14,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
 
 ### Changed
+- `kasm_uninstall` (layout `allinone`) removes the AppArmor drop-in `/etc/sysctl.d/99-kasm-userns.conf` that the `kasm` role writes and restores `kernel.apparmor_restrict_unprivileged_userns` to `1`, the Ubuntu default. Before, the host kept the lowered value after the uninstall.
 - `kasm_session` stores the session id in one form (dashed). Kasm returns it with dashes when it launches a session and without them in the list of existing sessions; the boot-time recovery unit embedded the form of the run, so the first run after a launch changed the unit again. The unit is now identical on every run.
 - `kasm_group_keepalive_action` accepts `stop` as well as `pause` and `delete`. Kasm 1.19 stores it and reads it back; a value outside the three is rejected before any call to Kasm.
 - `kasm_group` group settings use Kasm's admin API (`get_settings_group`, `update_settings_group`, `add_settings_group`), the calls the web UI makes. A setting the group does not have is added with the id of the same setting in the `All Users` group. The SQL on `group_settings` is gone, and so is the `kasm_db_exec` variable of `kasm_group`. Checked on Kasm 1.19.0: a new group receives the 8 settings, and an update changes one value and reads it back.

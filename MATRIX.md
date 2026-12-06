@@ -279,3 +279,12 @@ Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `f
 | Unit `ExecStart` container id matches the running container | Yes | Yes |
 
 Cause: `request_kasm` returns the session id with dashes, and the list of existing sessions returns it without them. The unit embeds the id, so the first run after a launch wrote a different unit. The id is now stored with dashes in every case.
+
+## AppArmor user namespace drop-in on uninstall (`kasm_uninstall`, layout `allinone`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0), branch `fix/kasm-uninstall-userns-sysctl`. The new tasks were run on their own (not the whole uninstall, which would remove the Kasm install of the test VM).
+
+| Case | Result |
+|---|---|
+| Drop-in present with `=0` and runtime `0`: drop-in removed, runtime back to `1` | Passed (`changed=2`) |
+| Second run: nothing to do | Passed (`changed=0`) |
