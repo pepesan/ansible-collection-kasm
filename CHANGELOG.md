@@ -48,6 +48,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Session recovery covers a reboot of the server, not a restart of only the `kasm` container: after `docker restart kasm` the sessions stay `Exited` while the database still says `running`. Starting the recovery units by hand brings them back. Verified on Kasm 1.19.0.
 - `kasm_agent_restrict_443_to_manager` covers IPv4 only, and its survival through a Docker restart is not verified: restarting Docker stops the agent, so it was only checked by re-running the role. Re-run the role after changing the manager address.
 - The manager with Let's Encrypt (TLS) was not verified in the release tests: the test manager had no domain.
+- `kasm_agent`: restarting Docker stops the agent, and `kasm.service` does not start again when Docker comes back, so the agent stays down until it is started by hand (`systemctl start kasm.service`). Verified on Kasm 1.19.0; the role does not handle it.
+- Removing an agent from the manager (`kasm_uninstall` layout `agent`) uses SQL on the manager's `kasm_db`, because Kasm 1.19 has no verified API to delete a server. It is the only path verified for this, and it depends on the database schema of 1.19.0.
 
 ### Fixed
 - Re-running `kasm_workspace` on an existing workspace no longer silently ignores a different size; the change is reported in the output.
