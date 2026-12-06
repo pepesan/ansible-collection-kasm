@@ -5,8 +5,6 @@ set -e
 # ============================================
 # CONFIG
 # ============================================
-ADMIN_PASSWORD="${KASM_ADMIN_PASSWORD:?KASM_ADMIN_PASSWORD is not set}"
-USER_PASSWORD="${KASM_USER_PASSWORD:?KASM_USER_PASSWORD is not set}"
 RELEASE_DIR="${KASM_RELEASE_DIR:-/kasm_release}"
 # How to reach the Docker CLI: a command prefix, e.g. "docker" (default) or
 # "docker exec kasm docker".
@@ -15,8 +13,11 @@ INSTALL_MARKER="${KASM_INSTALL_MARKER:-/opt/kasm_install_complete}"
 REQUIRED_SERVICES="${KASM_REQUIRED_SERVICES:-kasm_db kasm_api kasm_manager}"
 INSTALL_ARGS="${KASM_INSTALL_ARGS:---install-profile noninteractive}"
 read -r -a INSTALL_ARGS_ARRAY <<< "${INSTALL_ARGS}"
-# Roles that do not seed the database (app, agent) do not take the passwords.
+# Roles that do not seed the database (app, agent) do not take the passwords,
+# so they do not need KASM_ADMIN_PASSWORD / KASM_USER_PASSWORD either.
 if [ "${KASM_PASSWORDS_IN_ARGS:-true}" = "true" ]; then
+    ADMIN_PASSWORD="${KASM_ADMIN_PASSWORD:?KASM_ADMIN_PASSWORD is not set}"
+    USER_PASSWORD="${KASM_USER_PASSWORD:?KASM_USER_PASSWORD is not set}"
     INSTALL_ARGS_ARRAY+=(--admin-password "${ADMIN_PASSWORD}" --user-password "${USER_PASSWORD}")
 fi
 # ============================================
