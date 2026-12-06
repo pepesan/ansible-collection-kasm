@@ -231,3 +231,18 @@ Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `f
 | `kasm_workspace` with the key file removed: the bootstrap creates the key again, then the workspace is created | Passed (behaviour documented; the guidance message is not reached through the role) |
 
 The guidance message («Run kasm_api_key first») is only reached when `create_workspace.sh` runs without the key file, because `kasm_workspace` runs the bootstrap first.
+
+## Group settings through the admin API (`kasm_group`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-group-settings-api`. Single node.
+
+| Case | Result |
+|---|---|
+| Read the settings of the `All Users` group with `get_settings_group` | Passed |
+| `update_settings_group` on an existing setting, then read back | Passed |
+| New group (no settings rows): the role adds the 8 settings with `add_settings_group`, with the same names, values and types | Passed |
+| Rerun on the new group with the same variables: `changed=0` | Passed |
+| Update path through the role: `allow_kasm_downloads` changed to `false` and back to `true`, one `changed` each | Passed |
+| `All Users` with the default values: `changed=0` | Passed |
+
+Notes from the probe: `add_settings_group` needs a `group_setting_id` that exists for another group; it creates a row for the target group with that setting's name. The web UI calls the same endpoints. A group name with spaces must go in JSON in `-e` (the earlier `-e name=F9 Settings` created a group called `F9`).

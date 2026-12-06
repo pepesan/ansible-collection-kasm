@@ -1,9 +1,4 @@
 ---
-# Command prefix that reaches the Kasm PostgreSQL container, used only for the
-# group settings (group_settings). The default is the all-in-one install
-# (Kasm inside the "kasm" DinD container). For the official host install
-# (manager) use: "docker exec kasm_db".
-kasm_db_exec: "docker exec kasm docker exec kasm_db"
 kasm_dir: /opt/kasm
 kasm_url: "https://127.0.0.1:443"
 # Reuses the persistent API key bootstrapped by kasm_workspace.
