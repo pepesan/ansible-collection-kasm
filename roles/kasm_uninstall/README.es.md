@@ -34,7 +34,7 @@ un host real.
 
 | Layout | Qué elimina |
 |---|---|
-| `allinone` (por defecto) | Todo lo descrito arriba: el contenedor `kasm`, sus datos y la imagen en caché. Comportamiento sin cambios |
+| `allinone` (por defecto) | Todo lo descrito arriba: el contenedor `kasm`, sus datos y la imagen en caché. Además elimina `/etc/sysctl.d/99-kasm-userns.conf` (lo escribe el rol `kasm`) y devuelve `kernel.apparmor_restrict_unprivileged_userns` a `1`, el valor por defecto de Ubuntu, cuando ese drop-in existe |
 | `manager` | Manager oficial en el host: contenedores de Kasm (`kasm_*`: app, db, proxy…), sus redes Docker, volúmenes de datos (`kasm_db_<versión>`), imágenes de Kasm y `kasm_dir` (`/opt/kasm`, que incluye `current/certs`). Antes detiene los servicios con `kasm_dir/current/bin/stop` |
 | `agent` | Agente oficial en el host: lo mismo, más los contenedores de sesión (creados desde imágenes con la etiqueta `com.kasmweb.image=true`) y esas imágenes |
 

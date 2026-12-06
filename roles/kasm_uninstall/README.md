@@ -33,7 +33,7 @@ Not covered by any Galaxy role, and Kasm's own `install.sh` has no
 
 | Layout | What it removes |
 |---|---|
-| `allinone` (default) | Everything described above: the `kasm` container, its data, the cached image. Unchanged behaviour |
+| `allinone` (default) | Everything described above: the `kasm` container, its data, the cached image. It also removes `/etc/sysctl.d/99-kasm-userns.conf` (written by the `kasm` role) and sets `kernel.apparmor_restrict_unprivileged_userns` back to `1`, the Ubuntu default, when that drop-in exists |
 | `manager` | Official manager on the host: Kasm containers (`kasm_*`: app, db, proxy…), their Docker networks, data volumes (`kasm_db_<version>`), Kasm images and `kasm_dir` (`/opt/kasm`, which includes `current/certs`). Stops the services first with `kasm_dir/current/bin/stop` |
 | `agent` | Official agent on the host: the same, plus the session containers (started from images labelled `com.kasmweb.image=true`) and those images |
 

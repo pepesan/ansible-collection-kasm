@@ -32,3 +32,31 @@
     path: "{{ kasm_dir }}"
     state: absent
   when: kasm_uninstall_remove_all | bool
+
+# The kasm role lowers kernel.apparmor_restrict_unprivileged_userns to 0 for
+# the XFCE sessions in the install. Remove that drop-in and put back the
+# kernel default (1, Ubuntu's value), so the host keeps no change from the
+# install. Only when the drop-in exists: a host that never had it is left as is.
+- name: Check whether the Kasm AppArmor user namespace drop-in exists
+  ansible.builtin.stat:
+    path: /etc/sysctl.d/99-kasm-userns.conf
+  register: kasm_uninstall_userns_dropin
+
+- name: Remove the Kasm AppArmor user namespace drop-in
+  ansible.builtin.file:
+    path: /etc/sysctl.d/99-kasm-userns.conf
+    state: absent
+  register: kasm_uninstall_userns_removed
+  when: kasm_uninstall_userns_dropin.stat.exists
+
+- name: Restore the kernel default for the AppArmor user namespace restriction
+  ansible.builtin.command:
+    argv:
+      - sysctl
+      - -w
+      - kernel.apparmor_restrict_unprivileged_userns=1
+  register: kasm_uninstall_userns_restored
+  changed_when: true
+  when:
+    - kasm_uninstall_userns_dropin.stat.exists
+    - kasm_uninstall_userns_removed is changed
