@@ -5,6 +5,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `kasm_uninstall` (layout `agent`) removes the agent's registration from the manager database after its containers are gone, so a reinstall does not leave a `missing` row next to the new one. It runs SQL on the manager's `kasm_db` (`servers` and `server_image_slots`) because Kasm 1.19 has no verified API to delete a server; the delete stops with an error, and removes nothing, if the server still has sessions, assignments or images. Controlled by `kasm_uninstall_deregister` (default `true`), `kasm_uninstall_manager_host` and `kasm_uninstall_agent_hostname`.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
