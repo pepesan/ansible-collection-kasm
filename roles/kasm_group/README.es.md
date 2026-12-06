@@ -11,12 +11,11 @@ por ajuste.
 
 No cubierto por ningún rol de Galaxy. El grupo se gestiona con la API de
 Kasm: `get_groups` y `create_group` (pública), y las asignaciones de workspaces
-con `get_images_group` y `add_images_group` (la API de administración, la misma
-que usa la UI web, que acepta la API key persistente). Los ajustes de grupo son
-la excepción: son overrides por grupo guardados en `group_settings` y ningún
-endpoint público aceptó un payload (el `update_setting` público rechaza todos
-los probados), así que siguen escribiendo en Postgres de Kasm mediante
-`kasm_db_exec`.
+con `get_images_group` y `add_images_group`, y los ajustes de grupo con
+`get_settings_group`, `update_settings_group` y `add_settings_group` (la API de
+administración, las mismas que usa la UI web, que acepta la API key
+persistente). Un ajuste que el grupo aún no tiene se añade con el id del mismo
+ajuste del grupo `All Users`. Este rol no escribe en la base de datos.
 
 ## Idempotencia
 
@@ -62,7 +61,6 @@ Si necesitas borrar un grupo, hazlo desde el panel de administración de Kasm.
 | `kasm_group_keepalive_action` | `pause` | `pause` o `delete` cuando expira el keepalive |
 | `kasm_group_allow_clipboard_down` / `_up` / `_seamless` | `false` | Bastionado de portapapeles |
 | `kasm_group_allow_downloads` / `_uploads` / `_printing` | `false` | Bastionado de ficheros/impresión |
-| `kasm_db_exec` | `docker exec kasm docker exec kasm_db` | Prefijo de comando que llega al contenedor PostgreSQL de Kasm. El valor por defecto es la instalación todo-en-uno (rol `kasm`); para la instalación oficial en el host (manager) usa `docker exec kasm_db` |
 
 El modo de pruning de imágenes (`prune_images_mode`) es a nivel de
 servidor, no de grupo, y se queda como tarea propia en

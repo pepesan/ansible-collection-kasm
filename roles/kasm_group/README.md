@@ -10,11 +10,11 @@ report accurate changed/unchanged status per setting.
 
 Not covered by any Galaxy role. The group itself is handled through Kasm's
 API: `get_groups` and `create_group` (public), and the workspace grants with
-`get_images_group` and `add_images_group` (the admin API, the same one the web
-UI uses, which accepts the persistent API key). The group settings are the
-exception: they are per-group overrides in `group_settings` and no public
-endpoint accepted a payload (the public `update_setting` rejects every one
-tried), so they still write to Kasm's Postgres through `kasm_db_exec`.
+`get_images_group` and `add_images_group`, and the group settings with
+`get_settings_group`, `update_settings_group` and `add_settings_group` (the
+admin API, the same ones the web UI uses, which accept the persistent API key).
+A setting the group does not have yet is added with the id of the same setting
+in the `All Users` group. Nothing in this role writes to the database.
 
 ## Idempotency
 
@@ -58,7 +58,6 @@ If you need to remove a group, do it from Kasm's admin UI.
 | `kasm_group_allow_downloads` / `_uploads` / `_printing` | `false` | File/printing hardening |
 | `kasm_url` | `https://127.0.0.1:443` | Kasm base URL for the API calls |
 | `kasm_group_api_key_file` | `{{ kasm_dir }}/.kasm_api_key.json` | Persistent API key bootstrapped by `kasm_workspace` |
-| `kasm_db_exec` | `docker exec kasm docker exec kasm_db` | Command prefix that reaches the Kasm PostgreSQL container. Used only for the group settings. The default is the all-in-one install (`kasm` role); for the official host install (manager) use `docker exec kasm_db` |
 
 Image-pruning mode (`prune_images_mode`) is server-wide, not per group, and
 stays as its own task in [`kasm`](../kasm/README.md) instead of living here.
