@@ -19,6 +19,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
 
 ### Changed
+- `kasm_uninstall` (layout `agent`) removes the agent's registration from the manager database after its containers are gone, so a reinstall does not leave a duplicate row next to the new one. It runs SQL on the manager's `kasm_db` (`servers` and `server_image_slots`) because Kasm 1.19 has no verified API to delete a server; the delete stops with an error, and removes nothing, if the server still has sessions, assignments or images. Controlled by `kasm_uninstall_deregister` (default `true`), `kasm_uninstall_manager_host` and `kasm_uninstall_agent_hostname`.
 - `kasm_manager` and `kasm_agent` answer the installer's optional prompts: `--ignore-dep-failures` (the "Would you like to continue (y/n)?" prompt when an optional dependency such as v4l2loopback fails) and, for the agent, `--no-swap-check` (the swap partition prompt). Before, the run waited forever on `/dev/tty`.
 - `kasm_agent` installs through `roles/kasm/files/fix_and_install_kasm.sh`, the same script as the manager and all-in-one roles. Its retries, plugin re-enabling and core-service check are shared. The role keeps the registration check (`agent_verify.sh`, which replaces `agent_install.sh`) and writes its marker only after the agent is seen sending heartbeats. The wrapper no longer requires `KASM_ADMIN_PASSWORD` and `KASM_USER_PASSWORD` when `KASM_PASSWORDS_IN_ARGS=false`.
 - `kasm_agent` reports an installer failure with the last lines of `/var/log/kasm-agent-install.log`, with the registration token value replaced. Before, the install task's `no_log` hid the error and Ansible showed only `censored`.
@@ -43,7 +44,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Sessions already open keep the values they were created with; close and reopen the session to apply them.
 - `kasm_agent`: if the first run installed the container with a wrong registration token, a later run with the right token only verifies and keeps failing. Recover by removing the agent (`kasm_uninstall` layout `agent`) and running the role again. Deregistering the agent from the manager is still manual.
 - `kasm_agent`: the manager being unreachable on 443 is detected only after the installer gives up (about 9 minutes), with no prior check.
-- `kasm_workspace`: `update_image` rejects `categories` (HTTP 500), so an existing workspace does not converge its category.
+- Session recovery covers a reboot of the server, not a restart of only the `kasm` container: after `docker restart kasm` the sessions stay `Exited` while the database still says `running`. Starting the recovery units by hand brings them back. Verified on Kasm 1.19.0.
+- `kasm_agent_restrict_443_to_manager` covers IPv4 only, and its survival through a Docker restart is not verified: restarting Docker stops the agent, so it was only checked by re-running the role. Re-run the role after changing the manager address.
+- The manager with Let's Encrypt (TLS) was not verified in the release tests: the test manager had no domain.
+- `kasm_agent`: restarting Docker stops the agent, and `kasm.service` does not start again when Docker comes back, so the agent stays down until it is started by hand (`systemctl start kasm.service`). Verified on Kasm 1.19.0; the role does not handle it.
+- Removing an agent from the manager (`kasm_uninstall` layout `agent`) uses SQL on the manager's `kasm_db`, because Kasm 1.19 has no verified API to delete a server. It is the only path verified for this, and it depends on the database schema of 1.19.0.
 
 ### Fixed
 - Re-running `kasm_workspace` on an existing workspace no longer silently ignores a different size; the change is reported in the output.

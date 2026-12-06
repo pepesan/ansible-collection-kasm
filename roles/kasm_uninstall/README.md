@@ -26,6 +26,20 @@ Not covered by any Galaxy role, and Kasm's own `install.sh` has no
 | `kasm_uninstall_remove_image` | `true` | Removes the Kasm image from the host Docker cache; set `false` to keep it |
 | `kasm_uninstall_remove_letsencrypt_certs` | `false` | Removes `/etc/letsencrypt/live/<kasm_domain>` on the host. Off by default: forces a brand new certificate request next install, and Let's Encrypt rate-limits that per domain |
 | `kasm_domain` | `{{ node_name }}.{{ kasm_base_domain }}` | Only read when `kasm_uninstall_remove_letsencrypt_certs` is true |
+| `kasm_uninstall_deregister` | `true` | `agent` only: removes the agent's registration from the manager database (see below). `false` skips it |
+| `kasm_uninstall_manager_host` | first host of `kasm_manager` | `agent` only: inventory host of the manager whose `kasm_db` container is used |
+| `kasm_uninstall_agent_hostname` | `kasm_agent_public_hostname`; else the inventory name if it is an FQDN, else `node_name.kasm_base_domain` (same rule as `kasm_agent`) | `agent` only: hostname the agent registered with; must be letters, digits, dots and hyphens |
+
+### Removing an agent from the manager (`agent`)
+
+The Kasm 1.19 web UI is the only verified way to delete a server, and an agent that is still running registers again. So the `agent` layout, after its containers are gone, runs on the manager (`delegate_to`, `docker exec kasm_db psql`):
+
+```sql
+DELETE FROM server_image_slots WHERE server_id IN (SELECT server_id FROM servers WHERE hostname = '<agent>');
+DELETE FROM servers WHERE hostname = '<agent>';
+```
+
+It is a direct edit of Kasm's database, not an API call, and it removes every row with that hostname. If the server still has sessions, assignments or images, PostgreSQL rejects the delete (foreign keys): the run stops and nothing is deleted. The manager must be in the inventory (`kasm_manager` group) and reachable with `become`; otherwise the run stops before removing anything. Before a first use on a manager, back up the tables: `pg_dump -t servers -t server_image_slots`.
 
 ## Layouts
 
