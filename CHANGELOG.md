@@ -14,6 +14,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
 
 ### Changed
+- `kasm_group_keepalive_action` accepts `stop` as well as `pause` and `delete`. Kasm 1.19 stores it and reads it back; a value outside the three is rejected before any call to Kasm.
 - `kasm_group` group settings use Kasm's admin API (`get_settings_group`, `update_settings_group`, `add_settings_group`), the calls the web UI makes. A setting the group does not have is added with the id of the same setting in the `All Users` group. The SQL on `group_settings` is gone, and so is the `kasm_db_exec` variable of `kasm_group`. Checked on Kasm 1.19.0: a new group receives the 8 settings, and an update changes one value and reads it back.
 - The API key bootstrap moved out of `kasm_workspace/files/create_workspace.sh` into `kasm_api_key`. The workspace script no longer creates keys: it expects the file, and `kasm_workspace` runs `kasm_api_key` first. The bootstrap used `/dev/urandom` pipelines, which break under `pipefail`; it now uses Python's `secrets`.
 - `kasm_group` creates the group and grants its workspaces through Kasm's API: `get_groups` and `create_group` (public), `get_images` (public), and `get_images_group` / `add_images_group` (admin API, the one the web UI uses). The SQL on `groups` and `images` is gone. The group settings went through the same API later (see below).

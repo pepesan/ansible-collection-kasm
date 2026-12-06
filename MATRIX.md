@@ -246,3 +246,15 @@ Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `f
 | `All Users` with the default values: `changed=0` | Passed |
 
 Notes from the probe: `add_settings_group` needs a `group_setting_id` that exists for another group; it creates a row for the target group with that setting's name. The web UI calls the same endpoints. A group name with spaces must go in JSON in `-e` (the earlier `-e name=F9 Settings` created a group called `F9`).
+
+## Keepalive action `stop` (`kasm_group`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-group-keepalive-stop`.
+
+| Case | Result |
+|---|---|
+| `kasm_group_keepalive_action: stop` written to a group and read back from the database | Passed |
+| Value outside `pause`, `stop`, `delete`: the role fails before calling Kasm, with the message | Passed |
+| Test group restored to `pause` | Passed |
+
+Not verified: what a session does when its keepalive expires with `stop`. The timeout is one hour; this run only checked that Kasm accepts the value.

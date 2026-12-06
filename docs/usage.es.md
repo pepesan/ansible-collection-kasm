@@ -111,7 +111,7 @@ Variables de uso frecuente:
 | `kasm_swap_file_size_mb` | `4096` | `kasm` | Tamaño del fichero de swap |
 | `student_name` | `student` | `student` | Nombre del usuario Linux |
 | `kasm_group_keepalive_seconds` | `3600` | `kasm_group` | Segundos antes de que una sesión inactiva se pause o se borre |
-| `kasm_group_keepalive_action` | `pause` | `kasm_group` | `pause` o `delete` |
+| `kasm_group_keepalive_action` | `pause` | `kasm_group` | `pause`, `stop` o `delete` |
 
 Sin TLS (para una prueba local): añada `-e kasm_letsencrypt_enabled=false`.
 
