@@ -27,6 +27,20 @@ un host real.
 | `kasm_uninstall_remove_image` | `true` | Elimina la imagen Kasm de la caché Docker del host; usa `false` para conservarla |
 | `kasm_uninstall_remove_letsencrypt_certs` | `false` | Elimina `/etc/letsencrypt/live/<kasm_domain>` en el host. Desactivado por defecto: fuerza pedir un certificado nuevo en la siguiente instalación, y Let's Encrypt limita esas peticiones por dominio |
 | `kasm_domain` | `{{ node_name }}.{{ kasm_base_domain }}` | Solo se lee si `kasm_uninstall_remove_letsencrypt_certs` es true |
+| `kasm_uninstall_deregister` | `true` | Solo `agent`: quita el registro del agente de la base de datos del manager (ver abajo). `false` lo omite |
+| `kasm_uninstall_manager_host` | primer host de `kasm_manager` | Solo `agent`: host del inventario del manager cuyo contenedor `kasm_db` se usa |
+| `kasm_uninstall_agent_hostname` | `kasm_agent_public_hostname`; si no, el nombre del inventario si es un FQDN, o `node_name.kasm_base_domain` (misma regla que `kasm_agent`) | Solo `agent`: nombre con el que se registró el agente; solo letras, dígitos, puntos y guiones |
+
+### Quitar un agente del manager (`agent`)
+
+La UI web de Kasm 1.19 es la única vía verificada para borrar un servidor, y un agente que sigue en marcha se registra de nuevo. Por eso el layout `agent`, una vez retirados sus contenedores, ejecuta en el manager (`delegate_to`, `docker exec kasm_db psql`):
+
+```sql
+DELETE FROM server_image_slots WHERE server_id IN (SELECT server_id FROM servers WHERE hostname = '<agente>');
+DELETE FROM servers WHERE hostname = '<agente>';
+```
+
+Es una edición directa de la base de datos de Kasm, no una llamada a su API, y borra todas las filas con ese nombre de host. Si el servidor aún tiene sesiones, asignaciones o imágenes, PostgreSQL rechaza el borrado (claves foráneas): la ejecución se detiene y no se borra nada. El manager debe estar en el inventario (grupo `kasm_manager`) y ser accesible con `become`; si no, la ejecución se detiene antes de quitar nada. Antes del primer uso en un manager, haz copia de las tablas: `pg_dump -t servers -t server_image_slots`.
 
 ## Layouts
 

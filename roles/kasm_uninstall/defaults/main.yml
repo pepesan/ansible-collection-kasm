@@ -47,6 +47,19 @@ kasm_uninstall_remove_all: true
 kasm_image_tag: "1.19.0-ls154"
 kasm_uninstall_remove_image: true
 
+# agent: remove the agent's registration from the manager database before the
+# uninstall. A running agent re-registers on its next heartbeat, so this runs
+# after its containers are gone. It writes to the manager's PostgreSQL with SQL
+# because Kasm 1.19 has no verified API to delete a server. The manager is the
+# first host of the kasm_manager group unless kasm_uninstall_manager_host is set.
+kasm_uninstall_deregister: true
+kasm_uninstall_manager_host: "{{ groups.get('kasm_manager', []) | first | default('') }}"
+# Same rule as kasm_agent: the inventory name when it is an FQDN, otherwise node_name.base domain.
+kasm_uninstall_agent_hostname: >-
+  {{ kasm_agent_public_hostname if kasm_agent_public_hostname is defined
+  else (inventory_hostname if inventory_hostname is search('\\.')
+  else node_name ~ '.' ~ kasm_base_domain) }}
+
 # Real Let's Encrypt certs live on the HOST (not inside kasm_dir), issued by
 # geerlingguy.certbot. Off by default: removing them forces a brand new
 # certificate request on the next install, and Let's Encrypt rate-limits
