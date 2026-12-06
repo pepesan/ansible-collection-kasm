@@ -32,7 +32,7 @@ Hay dos marcadores con significados distintos:
 
 En ejecuciones posteriores el rol omite la instalación si existe `kasm_agent_marker`. Si el contenedor `kasm_agent` ya está en marcha pero falta el marcador, el rol solo verifica el registro y no reinstala.
 
-La salida del instalador va a `/var/log/kasm-agent-install.log` (modo `0600`, solo root). Como la tarea de instalación tiene `no_log`, un error del instalador no aparece en la salida de Ansible: para verlo hay que leer ese log en el nodo.
+La salida del instalador va a `/var/log/kasm-agent-install.log` (modo `0600`, solo root). La tarea de instalación tiene `no_log` para que el token nunca aparezca en la salida de Ansible. Si falla, el rol muestra las últimas líneas de ese log con el valor del token sustituido.
 
 ## Ejemplo
 
@@ -45,6 +45,6 @@ La salida del instalador va a `/var/log/kasm-agent-install.log` (modo `0600`, so
         kasm_manager_hostname: manager.example.com
 ```
 
-El token se lee en el nodo de control; el fichero debe tener permisos `0600`. Un token incorrecto o un manager inaccesible hace fallar la ejecución y no crea `kasm_agent_marker`. El motivo está en `/var/log/kasm-agent-install.log` del agente, no en la salida de Ansible (ver `no_log` arriba).
+El token se lee en el nodo de control; el fichero debe tener permisos `0600`. Un token incorrecto o un manager inaccesible hace fallar la ejecución y no crea `kasm_agent_marker`. El mensaje de fallo muestra las últimas líneas de `/var/log/kasm-agent-install.log` con el valor del token sustituido.
 
 **Límite conocido:** si la primera ejecución instaló `kasm_agent` con un token erróneo, el contenedor sigue en marcha reintentando con ese token. Una ejecución posterior con el token bueno encuentra el contenedor en marcha y solo verifica, así que sigue fallando. Para recuperarlo, retirar el agente con [`kasm_uninstall`](../kasm_uninstall/README.es.md) (layout `agent`) y volver a ejecutar el rol. El desregistro del agente en el manager sigue siendo un paso manual en la UI de Kasm.

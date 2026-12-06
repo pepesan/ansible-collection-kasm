@@ -32,7 +32,7 @@ Two markers, with different meanings:
 
 A second run skips installation when `kasm_agent_marker` exists. If the `kasm_agent` container is already running but the marker is missing, the role only verifies registration and does not reinstall.
 
-The installer output goes to `/var/log/kasm-agent-install.log` (mode `0600`, root only). Because the install task has `no_log`, an installer error does not appear in Ansible's output: read that log on the node to see it.
+The installer output goes to `/var/log/kasm-agent-install.log` (mode `0600`, root only). The install task has `no_log` so the token never appears in Ansible's output. On failure, the role reports the last lines of that log with the token value replaced.
 
 ## Example
 
@@ -45,6 +45,6 @@ The installer output goes to `/var/log/kasm-agent-install.log` (mode `0600`, roo
         kasm_manager_hostname: manager.example.com
 ```
 
-The token file is read on the Ansible control node and should be mode `0600`. An incorrect token or an unreachable manager makes the run fail and does not create `kasm_agent_marker`. The reason is in `/var/log/kasm-agent-install.log` on the agent, not in the Ansible output (see `no_log` above).
+The token file is read on the Ansible control node and should be mode `0600`. An incorrect token or an unreachable manager makes the run fail and does not create `kasm_agent_marker`. The failure message shows the last lines of `/var/log/kasm-agent-install.log` with the token value replaced.
 
 **Known limit:** if the first run installed `kasm_agent` with a wrong token, the container keeps running and retrying with that token. A later run with the right token finds the container running and only verifies, so it keeps failing. To recover, remove the agent with [`kasm_uninstall`](../kasm_uninstall/README.md) (layout `agent`) and run the role again. Deregistering the agent from the manager is still a manual step in the Kasm UI.
