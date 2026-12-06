@@ -35,6 +35,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Known limits
 - Sessions already open keep the values they were created with; close and reopen the session to apply them.
+- `kasm_agent`: an installer error is hidden from Ansible output (the install task has `no_log` because the token is an installer argument). The reason is in `/var/log/kasm-agent-install.log` on the agent.
+- `kasm_agent`: if the first run installed the container with a wrong registration token, a later run with the right token only verifies and keeps failing. Recover by removing the agent (`kasm_uninstall` layout `agent`) and running the role again. Deregistering the agent from the manager is still manual.
+- `kasm_agent`: the manager being unreachable on 443 is detected only after the installer gives up (about 9 minutes), with no prior check.
+- `kasm_workspace`: `update_image` rejects `categories` (HTTP 500), so an existing workspace does not converge its category.
 
 ### Fixed
 - Re-running `kasm_workspace` on an existing workspace no longer silently ignores a different size; the change is reported in the output.
