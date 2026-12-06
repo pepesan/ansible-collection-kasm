@@ -19,9 +19,12 @@
 # To keep them:
 #   KASM_DELETE_PERSISTENT_DATA=false
 #
-# Also always deletes each workspace's Docker image inside Kasm's DinD and
-# prunes orphaned layers at the end, to free the disk space Kasm no longer
-# needs after retiring the workspace(s).
+# Also deletes each workspace's Docker image inside Kasm's DinD and prunes
+# orphaned layers at the end, to free the disk space Kasm no longer needs after
+# retiring the workspace(s). To keep the image (for example, to delete and
+# recreate a workspace with other cores/memory without downloading it again):
+#   KASM_DELETE_IMAGE=false
+# Then the image is not removed nor pruned, and the next create does not pull it.
 #
 # Needs the persistent API key that create_workspace.sh writes on this node.
 
@@ -29,6 +32,7 @@ set -e
 
 CLEAN_ALL="${KASM_CLEAN_ALL:-false}"
 DELETE_PERSISTENT_DATA="${KASM_DELETE_PERSISTENT_DATA:-true}"
+DELETE_IMAGE="${KASM_DELETE_IMAGE:-true}"
 # true (default, all-in-one): this node also runs Kasm's DinD, so session
 # containers, profile directories and the image are cleaned up here. false
 # (official manager): those live on the agents; only the catalog is touched.
@@ -223,6 +227,9 @@ sys.exit(0 if gone else 1)'; then
   if [ "$DIND_CLEANUP" = "true" ] && [ "$OTHERS_SAME_IMAGE" != "0" ]; then
     echo ""
     echo "OK Docker image '${IMAGE_NAME}' kept: ${OTHERS_SAME_IMAGE} other workspace(s) use it."
+  elif [ "$DIND_CLEANUP" = "true" ] && [ "$DELETE_IMAGE" != "true" ]; then
+    echo ""
+    echo "OK Docker image '${IMAGE_NAME}' kept (KASM_DELETE_IMAGE=false): a new workspace with this image will not download it again."
   elif [ "$DIND_CLEANUP" = "true" ]; then
     echo ""
     echo ">> Deleting Docker image '${IMAGE_NAME}' from Kasm's DinD to free up space..."
@@ -260,7 +267,9 @@ fi
 echo ""
 echo "======================================================================"
 echo ">> Cleaning up dangling layers/images no longer used by any workspace/container..."
-if [ "$DIND_CLEANUP" = "true" ]; then
+if [ "$DIND_CLEANUP" = "true" ] && [ "$DELETE_IMAGE" = "true" ]; then
   docker exec kasm docker image prune -f || true
   echo "OK Disk space cleanup complete."
+elif [ "$DIND_CLEANUP" = "true" ]; then
+  echo "   (skipped: KASM_DELETE_IMAGE=false)"
 fi

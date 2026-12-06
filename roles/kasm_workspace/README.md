@@ -87,6 +87,30 @@ them behind can leak a previous image version's files into a new workspace
 that reuses the same `image_id`. Set to `false` to keep them (e.g. when
 reinstalling a workspace but keeping users' home directories).
 
+## Changing the size of a workspace
+
+Run `present` again with the new values. The role finds the workspace by image and name and updates only what differs, keeping its `image_id`, its persistent profile and the sessions of other workspaces:
+
+```bash
+ansible-playbook -i inventory pepesan.kasm.kasm_workspace \
+  -e kasm_workspace_state=present \
+  -e kasm_workspace_image=pepesan/mi-ubuntu-resolute-kasm:1.0 \
+  -e '{"kasm_workspace_name": "Example workspace"}' \
+  -e kasm_workspace_cores=6 -e kasm_workspace_memory_gb=16
+```
+
+- **Pass the size you want on every run.** The defaults are **2 cores and 4 GB** (`kasm_workspace_cores`, `kasm_workspace_memory_gb`). They apply when a variable is omitted: a `present` run without them resizes an existing workspace to 2 cores / 4 GB, whatever it had before. If you rely on another size, set the variables in your inventory or playbook.
+- Sessions already open keep the values they were created with. Close them and open a new one to apply the new size.
+- Changing `kasm_workspace_profile_path` on a workspace that already exists needs `-e kasm_workspace_update_profile_path=true`. It does not move the profile directories on disk.
+- The category is not converged on an existing workspace; set it in the admin panel.
+- Proportion: Kasm reserves the cores and memory of each session on the host and rejects with "No Agent slots available" what does not fit. Leave about 2.3 GB of RAM and some cores for Kasm itself.
+- Recreate instead (delete and create, with the image kept):
+
+```bash
+# delete: keeps the Docker image and, with the profile, the persistent data
+-e kasm_workspace_state=absent -e kasm_workspace_delete_persistent_data=false -e kasm_workspace_delete_image=false
+```
+
 ## Example
 
 
