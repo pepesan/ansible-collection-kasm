@@ -11,6 +11,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
 
 ### Changed
+- `kasm_workspace` `absent` removes the catalog entry with Kasm's public API (`delete_image`) and reads the workspaces with `get_images`. The SQL on `images` is gone.
+- `kasm_workspace` `absent` closes the sessions of the workspace with `get_kasms` and `destroy_kasm` instead of `docker rm -f` and `DELETE FROM kasms`. Only the sessions of that workspace (matched by `image_id`) are closed, so another workspace that shares the image keeps its sessions. The manager path (`kasm_workspace_dind_cleanup: false`) now closes them too; before, it left them alone. The script no longer runs SQL.
 - **Behaviour change:** `present` on an existing workspace now applies the cores and memory it receives. The role defaults are 4 cores and 8 GB, so a run that does not pass them resizes the workspace to those values. Pass the size you want on every run.
 - Converging an existing workspace whose `kasm_workspace_profile_path` differs does not change the profile unless `kasm_workspace_update_profile_path=true`.
 
