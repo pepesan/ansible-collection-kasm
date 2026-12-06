@@ -44,7 +44,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Sessions already open keep the values they were created with; close and reopen the session to apply them.
 - `kasm_agent`: if the first run installed the container with a wrong registration token, a later run with the right token only verifies and keeps failing. Recover by removing the agent (`kasm_uninstall` layout `agent`) and running the role again. Deregistering the agent from the manager is still manual.
 - `kasm_agent`: the manager being unreachable on 443 is detected only after the installer gives up (about 9 minutes), with no prior check.
-- `kasm_workspace`: `update_image` rejects `categories` (HTTP 500), so an existing workspace does not converge its category.
 - Session recovery covers a reboot of the server, not a restart of only the `kasm` container: after `docker restart kasm` the sessions stay `Exited` while the database still says `running`. Starting the recovery units by hand brings them back. Verified on Kasm 1.19.0.
 - `kasm_agent_restrict_443_to_manager` covers IPv4 only, and its survival through a Docker restart is not verified: restarting Docker stops the agent, so it was only checked by re-running the role. Re-run the role after changing the manager address.
 - The manager with Let's Encrypt (TLS) was not verified in the release tests: the test manager had no domain.
