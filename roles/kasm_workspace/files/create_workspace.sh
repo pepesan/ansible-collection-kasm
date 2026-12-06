@@ -84,7 +84,8 @@ PSQL() {
 }
 
 # Staging through the public API: zone lookup (get_zones, which also gives the
-# zone's proxy_hostname), the existing config (get_staging_configs), then
+# zone's proxy_hostname and allow_origin_domain), the existing config
+# (get_staging_configs), then
 # create_staging_config or update_staging_config. The request is wrapped in
 # "target_staging_config" (verified on Kasm 1.19.0). Problems are warnings:
 # the workspace is already created at this point.
@@ -132,14 +133,18 @@ try:
     if zone is None:
         print("WARNING Zone '%s' does not exist. Staging not configured." % env["STAGING_ZONE_NAME"], file=sys.stderr)
         sys.exit(0)
-    if zone.get("proxy_hostname") == "$request_host$":
+    # Kasm refuses staging while any of these zone fields is the dynamic
+    # $request_host$ (the manager answers "not compatible with session staging").
+    dynamic = [f for f in ("proxy_hostname", "allow_origin_domain", "upstream_auth_address")
+               if "$request_host$" in str(zone.get(f) or "")]
+    if dynamic:
         zone_name = env["STAGING_ZONE_NAME"]
-        print("WARNING Zone '%s' still uses proxy_hostname=$request_host$." % zone_name, file=sys.stderr)
-        print("        Kasm documents that staged sessions need a fixed domain configured", file=sys.stderr)
-        print("        on the zone (not $request_host$). This does not change that global", file=sys.stderr)
-        print("        setting automatically from here (it affects every workspace, not just", file=sys.stderr)
-        print("        this one). To enable staging, set a fixed domain on the zone first from", file=sys.stderr)
-        print("        the admin panel (Zones -> %s -> Hostname), or request" % zone_name, file=sys.stderr)
+        print("WARNING Zone '%s' uses $request_host$ in: %s." % (zone_name, ", ".join(dynamic)), file=sys.stderr)
+        print("        Kasm does not allow session staging while these zone fields use", file=sys.stderr)
+        print("        $request_host$. This does not change that global setting", file=sys.stderr)
+        print("        automatically from here (it affects every workspace, not just", file=sys.stderr)
+        print("        this one). To enable staging, set a fixed domain in each of those", file=sys.stderr)
+        print("        fields from the admin panel (Zones -> %s), or request" % zone_name, file=sys.stderr)
         print("        that change explicitly. Workspace created, but WITHOUT staging.", file=sys.stderr)
         sys.exit(0)
 

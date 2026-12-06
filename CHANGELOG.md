@@ -6,7 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
-- `kasm_workspace` Session Staging uses the public API (`get_zones`, `get_staging_configs`, `create_staging_config`, `update_staging_config`) instead of SQL. An existing config for the same zone and image is updated, not duplicated. The gate for a zone still on `$request_host$` is unchanged: a warning, and no config is created. Deleting the workspace removes its staging config.
+- `kasm_workspace` Session Staging uses the public API (`get_zones`, `get_staging_configs`, `create_staging_config`, `update_staging_config`) instead of SQL. An existing config for the same zone and image is updated, not duplicated. A zone that still uses `$request_host$` in `proxy_hostname`, `allow_origin_domain` or `upstream_auth_address` gets a warning that names the fields, and no config is created. Kasm rejects staging in that case. Deleting the workspace removes its staging config.
 - `kasm_workspace` `absent` removes the catalog entry with Kasm's public API (`delete_image`) and reads the workspaces with `get_images`. The SQL on `images` is gone.
 - `kasm_workspace` `absent` closes the sessions of the workspace with `get_kasms` and `destroy_kasm` instead of `docker rm -f` and `DELETE FROM kasms`. Only the sessions of that workspace (matched by `image_id`) are closed, so another workspace that shares the image keeps its sessions. The manager path (`kasm_workspace_dind_cleanup: false`) now closes them too; before, it left them alone. The script no longer runs SQL.
 
