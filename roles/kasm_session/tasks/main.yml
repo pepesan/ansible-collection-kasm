@@ -254,12 +254,16 @@
     - kasm_session_existing | length == 0
     - (kasm_session_request.json.kasm_id | default('')) | length == 0
 
+# Kasm returns the id with dashes when it launches a session and without them
+# in the list of existing sessions. The recovery unit embeds this id, so it is
+# stored in one form (dashed) to keep the unit identical on every run.
 - name: Remember the session id
   ansible.builtin.set_fact:
     kasm_session_id: >-
-      {{ kasm_session_existing.kasm_id
-         if kasm_session_existing | length > 0
-         else kasm_session_request.json.kasm_id }}
+      {% set raw = (kasm_session_existing.kasm_id
+                    if kasm_session_existing | length > 0
+                    else kasm_session_request.json.kasm_id) | string | replace('-', '') | lower %}
+      {{ raw[0:8] ~ '-' ~ raw[8:12] ~ '-' ~ raw[12:16] ~ '-' ~ raw[16:20] ~ '-' ~ raw[20:32] }}
   no_log: true
   when: kasm_session_state == 'present'
 

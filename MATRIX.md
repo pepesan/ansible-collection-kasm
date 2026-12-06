@@ -266,3 +266,16 @@ The keepalive date recorded was 11:10:00 and the expiration date 11:11:00 (VM cl
 | 11:12:17 to 11:14:18 | `stopped` | `Exited (0)`, no restart |
 
 So with `stop` the session ends in `stopped` and its container exits; the disk is kept, as the role documents. The one-hour default was not tested.
+
+## Idempotent boot-time recovery unit (`kasm_session`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `fix/kasm-session-canonical-id`.
+
+| Case | Before | After |
+|---|---|---|
+| Launch (`present`), first run: recovery unit installed | `changed` | `changed` |
+| Second run on the same session: unit | `changed=1` (the session id changed form) | `changed=0` |
+| Third run | `changed=0` | `changed=0` |
+| Unit `ExecStart` container id matches the running container | Yes | Yes |
+
+Cause: `request_kasm` returns the session id with dashes, and the list of existing sessions returns it without them. The unit embeds the id, so the first run after a launch wrote a different unit. The id is now stored with dashes in every case.
