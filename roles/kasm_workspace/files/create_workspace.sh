@@ -46,12 +46,10 @@ UPDATE_PROFILE_PATH="${KASM_UPDATE_PROFILE_PATH:-false}"
 
 # Session Staging (optional): pre-warms N containers of this workspace so
 # they're ready before a user connects, instead of a cold start on request.
-# There is no documented public endpoint for this (it's
-# "AdminApi.create_staging_config", part of the internal, session-authenticated
-# admin API, not the public api_key one) — uses the same direct-Postgres
-# pattern as create/delete workspace. Grouped under the "group" family
-# (zone/group-level settings), since staging is configured per zone, not per
-# workspace alone.
+# Configured through the public API (get_zones, get_staging_configs,
+# create_staging_config, update_staging_config). Grouped under the "group"
+# family (zone/group-level settings), since staging is configured per zone,
+# not per workspace alone.
 STAGING_ENABLED="${KASM_STAGING_ENABLED:-false}"
 STAGING_NUM_SESSIONS="${KASM_STAGING_NUM_SESSIONS:-1}"
 STAGING_EXPIRATION_HOURS="${KASM_STAGING_EXPIRATION_HOURS:-24}"
@@ -88,49 +86,94 @@ PSQL() {
   ${KASM_DB_EXEC:-docker exec kasm docker exec kasm_db} psql -U kasmapp -d kasm "$@"
 }
 
-# Staging (create_staging_config/update_staging_config) DOES have a
-# documented public API endpoint, unlike create/check/delete workspace — but
-# it also needs a zone_id, and there is no documented public "get_zones"
-# endpoint to resolve STAGING_ZONE_NAME into one, so this step still falls
-# back to direct SQL for that lookup. The INSERT itself is intentionally
-# kept rather than switched to the public endpoint: its exact request
-# schema hasn't been verified against a running instance, and guessing it
-# wrong would misconfigure staging silently instead of failing loudly. Left
-# as a documented follow-up once that's confirmed (see role README).
+# Staging through the public API: zone lookup (get_zones, which also gives the
+# zone's proxy_hostname and allow_origin_domain), the existing config
+# (get_staging_configs), then
+# create_staging_config or update_staging_config. The request is wrapped in
+# "target_staging_config" (verified on Kasm 1.19.0). Problems are warnings:
+# the workspace is already created at this point.
 configure_staging() {
   local IMAGE_ID="$1"
   [ "$STAGING_ENABLED" != "true" ] && return 0
 
   echo ""
   echo ">> Configuring Session Staging (${STAGING_NUM_SESSIONS} pre-warmed session(s))..."
-  local ZONE_ID ZONE_PROXY_HOSTNAME
-  ZONE_ID=$(PSQL -t -c "SELECT zone_id FROM zones WHERE zone_name = '${STAGING_ZONE_NAME}';" | tr -d ' \n')
-  if [ -z "$ZONE_ID" ]; then
-    echo "WARNING Zone '${STAGING_ZONE_NAME}' does not exist. Staging not configured." >&2
-    return 0
-  fi
+  KASM_URL="$KASM_URL" API_KEY="$API_KEY" API_KEY_SECRET="$API_KEY_SECRET" \
+  IMAGE_ID="$IMAGE_ID" STAGING_ZONE_NAME="$STAGING_ZONE_NAME" \
+  STAGING_NUM_SESSIONS="$STAGING_NUM_SESSIONS" \
+  EXPIRATION_SECONDS="$(( STAGING_EXPIRATION_HOURS * 3600 ))" \
+  python3 - <<'PYEOF' || echo "WARNING Staging: unexpected error talking to Kasm. Workspace created, but WITHOUT staging." >&2
+import json, os, ssl, sys, urllib.request
 
-  ZONE_PROXY_HOSTNAME=$(PSQL -t -c "SELECT proxy_hostname FROM zones WHERE zone_id = '${ZONE_ID}';" | sed 's/^ *//;s/ *$//')
-  if [ "$ZONE_PROXY_HOSTNAME" = '$request_host$' ]; then
-    echo "WARNING Zone '${STAGING_ZONE_NAME}' still uses proxy_hostname=\$request_host\$." >&2
-    echo "        Kasm documents that staged sessions need a fixed domain configured" >&2
-    echo "        on the zone (not \$request_host\$). This does not change that global" >&2
-    echo "        setting automatically from here (it affects every workspace, not just" >&2
-    echo "        this one). To enable staging, set a fixed domain on the zone first from" >&2
-    echo "        the admin panel (Zones -> ${STAGING_ZONE_NAME} -> Hostname), or request" >&2
-    echo "        that change explicitly. Workspace created, but WITHOUT staging." >&2
-    return 0
-  fi
+env = os.environ
+API = env["KASM_URL"] + "/api/public/"
+CREDS = {"api_key": env["API_KEY"], "api_key_secret": env["API_KEY_SECRET"]}
+# Localhost, self-signed certificate of the Kasm instance on this same host.
+CTX = ssl._create_unverified_context()
 
-  local EXPIRATION_SECONDS=$(( STAGING_EXPIRATION_HOURS * 3600 ))
-  PSQL -c "
-    INSERT INTO staging_configs (zone_id, image_id, num_sessions, expiration)
-    VALUES ('${ZONE_ID}', '${IMAGE_ID}', ${STAGING_NUM_SESSIONS}, ${EXPIRATION_SECONDS})
-    ON CONFLICT (zone_id, image_id) DO UPDATE SET
-      num_sessions = EXCLUDED.num_sessions,
-      expiration = EXCLUDED.expiration;
-  "
-  echo "OK Staging configured: ${STAGING_NUM_SESSIONS} pre-warmed session(s), expiration ${STAGING_EXPIRATION_HOURS}h."
+
+def call(endpoint, body):
+    req = urllib.request.Request(
+        API + endpoint,
+        data=json.dumps({**CREDS, **body}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, context=CTX, timeout=60) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if "error_message" in data:
+        raise RuntimeError(data["error_message"])
+    return data
+
+
+def same_id(a, b):
+    # get_zones/get_staging_configs/get_images may print UUIDs with or without dashes.
+    return str(a or "").replace("-", "").lower() == str(b or "").replace("-", "").lower()
+
+
+try:
+    zone = next((z for z in call("get_zones", {})["zones"]
+                 if z.get("zone_name") == env["STAGING_ZONE_NAME"]), None)
+    if zone is None:
+        print("WARNING Zone '%s' does not exist. Staging not configured." % env["STAGING_ZONE_NAME"], file=sys.stderr)
+        sys.exit(0)
+    # Kasm refuses staging while any of these zone fields is the dynamic
+    # $request_host$ (the manager answers "not compatible with session staging").
+    dynamic = [f for f in ("proxy_hostname", "allow_origin_domain", "upstream_auth_address")
+               if "$request_host$" in str(zone.get(f) or "")]
+    if dynamic:
+        zone_name = env["STAGING_ZONE_NAME"]
+        print("WARNING Zone '%s' uses $request_host$ in: %s." % (zone_name, ", ".join(dynamic)), file=sys.stderr)
+        print("        Kasm does not allow session staging while these zone fields use", file=sys.stderr)
+        print("        $request_host$. This does not change that global setting", file=sys.stderr)
+        print("        automatically from here (it affects every workspace, not just", file=sys.stderr)
+        print("        this one). To enable staging, set a fixed domain in each of those", file=sys.stderr)
+        print("        fields from the admin panel (Zones -> %s), or request" % zone_name, file=sys.stderr)
+        print("        that change explicitly. Workspace created, but WITHOUT staging.", file=sys.stderr)
+        sys.exit(0)
+
+    num_sessions = int(env["STAGING_NUM_SESSIONS"])
+    expiration = int(env["EXPIRATION_SECONDS"])
+    existing = [c for c in call("get_staging_configs", {})["staging_configs"]
+                if same_id(c.get("zone_id"), zone["zone_id"]) and same_id(c.get("image_id"), env["IMAGE_ID"])]
+    if existing:
+        call("update_staging_config", {"target_staging_config": {
+            "staging_config_id": existing[0]["staging_config_id"],
+            "num_sessions": num_sessions,
+            "expiration": expiration,
+        }})
+        verb = "updated"
+    else:
+        call("create_staging_config", {"target_staging_config": {
+            "zone_id": zone["zone_id"],
+            "image_id": env["IMAGE_ID"],
+            "num_sessions": num_sessions,
+            "expiration": expiration,
+        }})
+        verb = "configured"
+    print("OK Staging %s: %d pre-warmed session(s), expiration %dh." % (verb, num_sessions, expiration // 3600))
+except (RuntimeError, OSError, KeyError, ValueError) as err:
+    print("WARNING Staging not configured: %s. Workspace created, but WITHOUT staging." % err, file=sys.stderr)
+PYEOF
 }
 
 # Converges an EXISTING workspace in place through the public API

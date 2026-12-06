@@ -74,6 +74,21 @@ Checked on 2026-12-06 on the disposable Ubuntu 24.04 test VM (Kasm 1.19.0, no-TL
 Observed: right after a workspace is recreated, `request_kasm` answered `No resources are available to create the requested Kasm` once; it worked after about a minute. The first session check in the test was therefore a false negative and was repeated.
 
 
+## Session Staging through the public API (`kasm_workspace`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-workspace-staging-api`. The zone fields `proxy_hostname` and `allow_origin_domain` were changed only for the positive cases, through `update_zone`, and restored to `$request_host$` afterwards. Kasm's manager log states the rule: "Zone (default) is configured with dynamic property $request_host$ as the Upstream Auth Address or Allow Origin Domain. This is not compatible with session staging." Setting only `proxy_hostname` is not enough.
+
+| Case | Result |
+|---|---|
+| Staging requested while the zone uses `$request_host$`: warning, no config created, workspace still created | Passed |
+| Zone with a fixed hostname, staging requested: config created (1 pre-warmed session, 24 h) | Passed |
+| Same workspace, 2 pre-warmed sessions: the existing config is updated, no duplicate | Passed |
+| Delete the workspace that has a staging config: workspace and staging config removed | Passed |
+| Delete a workspace with an open session after the change (F2 path regression) | Passed |
+| Staging requested while `allow_origin_domain` is `$request_host$` (the proxy hostname fixed): warning names the field, no config created | Passed |
+| Zone with `proxy_hostname` and `allow_origin_domain` fixed: staging pre-warms 1 session, a standby row appears (`is_standby=true`, `user_id` empty) | Passed |
+| Delete the workspace while that standby row is open: closed with `destroy_kasm` by `kasm_id` alone, workspace and staging config removed | Passed |
+
 ## Automated checks
 
 CI and the release workflow run:
