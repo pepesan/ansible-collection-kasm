@@ -1,4 +1,13 @@
 ---
+# The persistent API key (the only SQL left on the API path) is created or
+# checked here, before anything that uses it.
+- name: Create or reuse the persistent Kasm API key
+  ansible.builtin.include_role:
+    name: pepesan.kasm.kasm_api_key
+  vars:
+    kasm_api_key_dir: "{{ kasm_dir }}"
+    kasm_api_key_db_exec: "{{ kasm_db_exec }}"
+
 - name: Create a Kasm workspace
   when: kasm_workspace_state == "present"
   block:
@@ -22,7 +31,6 @@
       ansible.builtin.command: bash {{ kasm_dir }}/create_workspace.sh
       environment:
         KASM_DIR: "{{ kasm_dir }}"
-        KASM_DB_EXEC: "{{ kasm_db_exec }}"
         KASM_IMAGE: "{{ kasm_workspace_image }}"
         KASM_WORKSPACE_NAME: "{{ kasm_workspace_name }}"
         KASM_WORKSPACE_DESC: "{{ kasm_workspace_desc }}"
@@ -115,7 +123,6 @@
       environment:
         KASM_IMAGE: "{{ kasm_workspace_image }}"
         KASM_WORKSPACE_NAME: "{{ kasm_workspace_name | default('') }}"
-        KASM_DB_EXEC: "{{ kasm_db_exec }}"
         KASM_DIND_CLEANUP: "{{ kasm_workspace_dind_cleanup | lower }}"
         KASM_CLEAN_ALL: "{{ kasm_workspace_clean_all | lower }}"
         KASM_DELETE_PERSISTENT_DATA: "{{ kasm_workspace_delete_persistent_data | lower }}"

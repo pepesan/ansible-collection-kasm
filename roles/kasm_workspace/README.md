@@ -11,10 +11,11 @@ lifecycle of a workspace: create (`create_image`), existence and reads
 (`get_images`), update (`update_image`), delete (`delete_image`), sessions
 (`get_kasms`, `destroy_kasm`), zones (`get_zones`) and Session Staging
 (`get_staging_configs`, `create_staging_config`, `update_staging_config`).
-Direct SQL is still used only for the API key bootstrap in `files/create_workspace.sh`. The scripts stay as bash wrapped by the
-role instead of `ansible.builtin.uri` tasks: the API key bootstrap (file
-locking) and the response parsing are too involved for that to simplify
-anything.
+The persistent API key is created by the [`kasm_api_key`](../kasm_api_key/README.md) role,
+which `kasm_workspace` runs first; it is the only SQL left on the API path.
+If the key file is missing, that step creates it again before the workspace is created, so the role does not stop with the guidance message. That message only appears when `create_workspace.sh` is run directly.
+The scripts stay as bash wrapped by the role instead of `ansible.builtin.uri`
+tasks: the response parsing is too involved for that to simplify anything.
 
 ## Variable groups
 

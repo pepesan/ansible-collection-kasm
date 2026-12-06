@@ -6,12 +6,15 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- New role `kasm_api_key`: creates the persistent Kasm API key once, or reuses it, and checks that it answers. It regenerates the key only when Kasm rejects it with HTTP 401 (the key no longer exists, for example after a reinstall that kept `kasm_dir`); any other status fails the run. `kasm_workspace` runs it first, and the install (`kasm`) and the cluster playbook run it before anything else uses the API.
+- `kasm_server` sets the image pruning mode of every server through the API (`kasm_server_prune_images_mode`, empty by default). `kasm` and the cluster playbook use it to keep the images pulled ahead (`No Prune`); the SQL `UPDATE servers` is gone.
 - New role `kasm_server`: enables the registered servers (agents) that Kasm registers with `enabled` off, through the API (`get_servers`, `update_server`). The cluster playbook runs it after the groups and before the users. `kasm_cluster_enable_agents` (default `true`) turns it off.
 - `kasm_workspace` converges an existing workspace in place (same `image_id`): `present` with new `kasm_workspace_cores`, `kasm_workspace_memory_gb`, `kasm_workspace_privileged`, `kasm_workspace_gpu_count`, `kasm_workspace_description`, `kasm_workspace_enabled` or `kasm_workspace_session_time_limit` updates only the fields that differ, through Kasm's public `update_image`. Sessions and profiles of other workspaces are not touched.
 - `kasm_workspace_update_profile_path` (default `false`): applies `kasm_workspace_profile_path` to a workspace that already exists. It does not move the profile directories already on disk.
 - `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
 
 ### Changed
+- The API key bootstrap moved out of `kasm_workspace/files/create_workspace.sh` into `kasm_api_key`. The workspace script no longer creates keys: it expects the file, and `kasm_workspace` runs `kasm_api_key` first. The bootstrap used `/dev/urandom` pipelines, which break under `pipefail`; it now uses Python's `secrets`.
 - `kasm_group` creates the group and grants its workspaces through Kasm's API: `get_groups` and `create_group` (public), `get_images` (public), and `get_images_group` / `add_images_group` (admin API, the one the web UI uses). The SQL on `groups` and `images` is gone. The group settings (`group_settings`) still use `kasm_db_exec`: no endpoint accepted a payload.
 - `kasm_group` default priority: `kasm_group_priority` now defaults to empty, which takes the next free priority (one above the highest custom group, `100` when there are none). Kasm requires unique priorities, so with the old fixed `100` a second group created by the cluster playbook was rejected. A rejected creation stops the run with Kasm's message.
 - `kasm_group` grants are added only when missing: `add_images_group` duplicates a row when called twice.

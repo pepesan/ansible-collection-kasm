@@ -44,10 +44,10 @@ deshabilitado.
         kasm_server_enable_disabled: false
 ```
 
-## No cubierto
+## Modo de prune de imágenes
 
-El modo de prune de imágenes (`servers.prune_images_mode`) sigue fijándose con
-SQL en `kasm` y en `site_kasm_cluster`. La API key que necesita este rol la crea
-`kasm_workspace`, que se ejecuta después de la instalación y después de descargar
-las imágenes, y el prune tiene que estar apagado antes de esas descargas. Pasarlo
-a la API obligaría a que la key exista antes de la primera instalación.
+`kasm_server_prune_images_mode` fija el modo de prune de todos los servidores
+en la misma actualización: `No Prune` conserva las imágenes descargadas por
+adelantado (el rol `kasm` y el playbook de clúster lo usan antes de descargar
+las imágenes de workspace en los agentes). Vacío lo deja como está. Los cambios
+de habilitación y de prune van en una sola llamada `update_server` por servidor.

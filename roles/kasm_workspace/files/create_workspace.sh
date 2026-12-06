@@ -80,12 +80,6 @@ until curl -sk --fail "${KASM_URL}" -o /dev/null; do
 done
 echo ">> Kasm is ready. Proceeding..."
 
-PSQL() {
-  # Unquoted on purpose: KASM_DB_EXEC is a multi-word command prefix.
-  # shellcheck disable=SC2086
-  ${KASM_DB_EXEC:-docker exec kasm docker exec kasm_db} psql -U kasmapp -d kasm "$@"
-}
-
 # Staging through the public API: zone lookup (get_zones, which also gives the
 # zone's proxy_hostname and allow_origin_domain), the existing config
 # (get_staging_configs), then
@@ -427,61 +421,13 @@ except (RuntimeError, OSError, KeyError, ValueError) as err:
 PYEOF
 }
 
-# Persistent API key: generated once per server and reused on later workspace
-# creations, instead of creating and destroying a new one each time (avoids
-# churn in api_configs/group_permissions and lets other admin tooling, e.g.
-# launching test sessions, reuse the same credential). Persisted outside the
-# container, on the host, in a root-only-readable file; the plaintext secret
-# only ever lives here (the DB only stores its hash, which is why it must be
-# saved the first time).
+# Persistent API key: created and checked by the kasm_api_key role, which runs
+# before this script. Here it only has to exist.
 API_KEY_FILE="${KASM_DIR:-/opt/kasm}/.kasm_api_key.json"
-API_KEY_LOCK="${API_KEY_FILE}.lock"
-API_KEY_NAME="ansible-managed-kasm-api"
-
-# Same reasoning as the credentials CSV (update_credentials_csv.py): with
-# forks>1 or several playbooks launched almost simultaneously against the
-# same host, two runs could both see "file doesn't exist" at once and insert
-# two API keys in parallel. A blocking flock serialises the check-or-create
-# so only one wins and the rest reuse its result.
-(
-  flock -x 200
-  if [ -f "$API_KEY_FILE" ]; then
-    echo ">> Reusing persistent API key (${API_KEY_FILE})"
-  else
-    echo ">> No persistent API key yet: generating a new one..."
-    NEW_API_KEY=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | head -c 12)
-    NEW_API_KEY_SECRET=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | head -c 32)
-    SALT=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9-' | head -c 36)
-    HASH=$(echo -n "${NEW_API_KEY_SECRET}${SALT}" | sha256sum | cut -d' ' -f1)
-
-    echo ">> Removing any leftovers of a previous API key with the same name, if any..."
-    PSQL -c "DELETE FROM api_configs WHERE name='${API_KEY_NAME}';"
-
-    echo ">> Inserting the API key into the database..."
-    PSQL -c "
-      INSERT INTO api_configs (name, api_key, api_key_secret_hash, salt, enabled, read_only, created)
-      VALUES ('${API_KEY_NAME}', '${NEW_API_KEY}', '${HASH}', '${SALT}', true, false, now());
-    "
-    API_ID=$(PSQL -t -c \
-      "SELECT api_id FROM api_configs WHERE name='${API_KEY_NAME}';" | tr -d ' ')
-    # Permission 200 ("Administrators", create_image/get_images) to create
-    # workspaces, and permission 100 ("All Users",
-    # request_kasm/get_kasm_status/destroy_kasm) so this same key can also
-    # validate that a real session comes up after creating the workspace.
-    # Both are group-level permissions.
-    PSQL -c "
-      INSERT INTO group_permissions (permission_id, api_id) VALUES (200, '${API_ID}');
-      INSERT INTO group_permissions (permission_id, api_id) VALUES (100, '${API_ID}');
-    "
-
-    TMP_API_KEY_FILE="${API_KEY_FILE}.tmp"
-    python3 -c "import json; json.dump({'api_key': '${NEW_API_KEY}', 'api_key_secret': '${NEW_API_KEY_SECRET}'}, open('${TMP_API_KEY_FILE}', 'w'))"
-    chmod 600 "$TMP_API_KEY_FILE"
-    mv "$TMP_API_KEY_FILE" "$API_KEY_FILE"  # atomic within the same filesystem
-
-    sleep 2
-  fi
-) 200>"$API_KEY_LOCK"
+if [ ! -f "$API_KEY_FILE" ]; then
+  echo "ERROR: ${API_KEY_FILE} does not exist. Run the kasm_api_key role first." >&2
+  exit 1
+fi
 
 API_KEY=$(python3 -c "import json; print(json.load(open('${API_KEY_FILE}'))['api_key'])")
 API_KEY_SECRET=$(python3 -c "import json; print(json.load(open('${API_KEY_FILE}'))['api_key_secret'])")
