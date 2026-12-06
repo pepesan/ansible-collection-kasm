@@ -34,8 +34,18 @@ Not covered by any Galaxy role, and Kasm's own `install.sh` has no
 | Layout | What it removes |
 |---|---|
 | `allinone` (default) | Everything described above: the `kasm` container, its data, the cached image. It also removes `/etc/sysctl.d/99-kasm-userns.conf` (written by the `kasm` role) and sets `kernel.apparmor_restrict_unprivileged_userns` back to `1`, the Ubuntu default, when that drop-in exists |
-| `manager` | Official manager on the host: Kasm containers (`kasm_*`: app, db, proxy…), their Docker networks, data volumes (`kasm_db_<version>`), Kasm images and `kasm_dir` (`/opt/kasm`, which includes `current/certs`). Stops the services first with `kasm_dir/current/bin/stop` |
-| `agent` | Official agent on the host: the same, plus the session containers (started from images labelled `com.kasmweb.image=true`) and those images |
+| `manager` | Official manager on the host: Kasm containers (`kasm_*`: app, db, proxy…), their Docker networks, data volumes (`kasm_db_<version>`), Kasm images and `kasm_dir` (`/opt/kasm`, which includes `current/certs`). Stops the services first with `kasm_dir/current/bin/stop`. Also the host leftovers listed below |
+| `agent` | Official agent on the host: the same, plus the session containers (started from images labelled `com.kasmweb.image=true`) and those images, and the host leftovers below |
+
+Host leftovers removed by `manager` and `agent` (all tolerant of absence):
+
+- `kasm.service`, `kasm-network-plugin.service` and `kasm-db-firewall.service`: stopped, disabled and their unit files removed (`kasm_uninstall_host_units`). `kasm.service` is disabled first so Kasm does not start again when Docker comes back.
+- `/usr/local/sbin/kasm-restrict-db-port` (`kasm_uninstall_db_port_helper`), the helper that `kasm_manager` installs for PostgreSQL.
+- The `DROP` rules for port 5432 that the helper adds to `INPUT` and `DOCKER-USER`, IPv4 and IPv6. Only rules matching `--dport 5432 -j DROP` are removed.
+- The Docker plugins `kasmweb/logger`, `kasmweb/sidecar` and `rclone`, after their containers are gone.
+- `/var/log/kasm-*`: the install logs (they contain the agent's registration token) and the plugin log directories `kasm-logger` and `kasm-sidecar`.
+
+Verified on a manager (Kasm 1.19.0), after one run of the role: no units, no rules, no plugins, no Kasm containers or logs, Docker active. A second run has not been checked yet. `/etc/letsencrypt` was not checked on that VM because it had no TLS certificate.
 
 `manager` and `agent` never uninstall Docker (the `uninstall_kasm_and_docker.yml`
 style playbook does that separately) and never touch `/etc/letsencrypt`:

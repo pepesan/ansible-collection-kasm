@@ -144,6 +144,37 @@
     - kasm_uninstall_remove_data | bool
     - kasm_uninstall_volumes.stdout_lines | length > 0
 
+# Kasm's Docker plugins (logger, sidecar) and the rclone volume plugin. A plugin
+# can only go once the containers that use it are gone, and Docker cannot stop
+# cleanly while one of them stays enabled.
+- name: List the Kasm Docker plugins
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    docker plugin ls --format '{% raw %}{{.Name}}{% endraw %}' |
+    grep -E '^(kasmweb/(logger|sidecar)|rclone)(:|$)' || true
+  args:
+    executable: /bin/bash
+  register: kasm_uninstall_plugins
+  changed_when: false
+  when: kasm_uninstall_docker_ok
+
+- name: Disable the Kasm Docker plugins
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'plugin', 'disable', '-f'] + kasm_uninstall_plugins.stdout_lines }}"
+  changed_when: true
+  failed_when: false
+  when:
+    - kasm_uninstall_docker_ok
+    - kasm_uninstall_plugins.stdout_lines | length > 0
+
+- name: Remove the Kasm Docker plugins
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'plugin', 'rm', '-f'] + kasm_uninstall_plugins.stdout_lines }}"
+  changed_when: true
+  when:
+    - kasm_uninstall_docker_ok
+    - kasm_uninstall_plugins.stdout_lines | length > 0
+
 - name: List the Kasm images (services and workspaces)
   ansible.builtin.shell: >-
     set -o pipefail;
@@ -172,3 +203,70 @@
     path: "{{ kasm_dir }}"
     state: absent
   when: kasm_uninstall_remove_all | bool
+
+# Host units and firewall rules that the official install leaves outside
+# kasm_dir. Everything here is tolerant of absence, so the role can be re-run.
+# kasm.service is stopped and disabled so Kasm does not start again when Docker
+# comes back; the unit files go afterwards.
+- name: Stop and disable the Kasm host units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ kasm_uninstall_host_units }}"
+  failed_when: false
+
+- name: Remove the Kasm host unit files
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop: "{{ kasm_uninstall_host_units }}"
+  register: kasm_uninstall_unit_files
+
+- name: Remove the database port helper
+  ansible.builtin.file:
+    path: "{{ kasm_uninstall_db_port_helper }}"
+    state: absent
+  register: kasm_uninstall_helper_file
+
+- name: Reload systemd after removing the Kasm host units
+  ansible.builtin.command:
+    argv: [systemctl, daemon-reload]
+  changed_when: false
+  when: kasm_uninstall_unit_files.changed or kasm_uninstall_helper_file.changed
+
+# Rules installed by kasm_manager to close PostgreSQL (5432) on the public
+# interface. Only rules with that exact match are removed; the script adds them
+# for IPv4 and IPv6, in INPUT and DOCKER-USER.
+- name: Remove the Kasm PostgreSQL port rules
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    for fw in iptables ip6tables; do
+      for chain in INPUT DOCKER-USER; do
+        "$fw" -w -S "$chain" 2>/dev/null | grep -- '--dport 5432 -j DROP' |
+        sed 's/^-A /-D /' |
+        while read -r rule; do "$fw" -w $rule && echo "REMOVED $fw $chain"; done;
+      done;
+    done
+  args:
+    executable: /bin/bash
+  register: kasm_uninstall_fw_rules
+  changed_when: "'REMOVED' in kasm_uninstall_fw_rules.stdout"
+  failed_when: false
+
+# Install logs contain the registration token of agents, so they go with the
+# install. kasm-logger and kasm-sidecar are the plugin data directories.
+- name: Find the Kasm log files and plugin log directories
+  ansible.builtin.find:
+    paths: /var/log
+    patterns: "kasm-*"
+    file_type: any
+  register: kasm_uninstall_logs
+
+- name: Remove the Kasm log files and plugin log directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ kasm_uninstall_logs.files }}"
+  loop_control:
+    label: "{{ item.path }}"
