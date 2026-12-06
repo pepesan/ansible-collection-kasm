@@ -112,6 +112,23 @@ Kasm's server log: `AttributeError: 'list' object has no attribute 'split'` (`pa
 | Create a new workspace with a category | Passed |
 | Delete both workspaces | Passed |
 
+## Group creation and grants through the API (`kasm_group`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-group-api`. The existing group `Alumnos` (created by the old SQL role, priority 100) was used as the already-existing case.
+
+| Case | Result |
+|---|---|
+| New group `F6-Test` with the default priority: created with priority 101 (next free after `Alumnos`), settings applied, `changed=2` | Passed |
+| Rerun the same group: nothing created, settings unchanged, `changed=0` | Passed |
+| Grant the workspace `F6 probe image` to the group: `changed=1`, one row in `group_images` | Passed |
+| Rerun the grant: not added again, still one row in `group_images` (`add_images_group` alone duplicates it) | Passed |
+| Existing group `Alumnos` with the default settings: found by `get_groups`, not recreated, `changed=0` | Passed |
+| Workspace name that matches no workspace: fails before any change, with a clear message | Passed |
+| Explicit priority already in use (`100`): Kasm's message is shown and nothing is created | Passed |
+| Group settings (`group_settings`) | Unchanged, still SQL |
+
+Not exercised: the failure of `add_images_group` itself (no error could be provoked on the test server); its error path only reports Kasm's message.
+
 ## Group membership through the public API (`kasm_user`)
 
 Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-user-api`. The group `Alumnos` was created with `kasm_group` (still SQL, migrated in F6).

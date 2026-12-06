@@ -1,70 +1,217 @@
 ---
-# Writes directly to Kasm's Postgres "group_settings" table: these settings
-# have no working public API (the public update_setting endpoint rejects
-# every payload tried, and the values here are per-group overrides, not the
-# encrypted global ones). Idempotent by design: each setting's current value
-# is read first and the UPSERT only runs when it differs from the desired
-# one, so a second run reports no changes (checked in the end-to-end run
-# against a real Kasm server).
-#
-# Every psql call goes through kasm_db_exec, the command prefix that reaches
-# the "kasm_db" container: the all-in-one default goes through the DinD
-# ("docker exec kasm docker exec kasm_db"), the official install runs
-# "docker exec kasm_db" directly on the host.
+# The group itself, its workspace grants and the lookup of workspaces use
+# Kasm's API: get_groups, create_group (public), get_images (public) and
+# get_images_group / add_images_group (admin API, the same one the web UI
+# uses; it accepts the persistent API key). The group settings
+# (group_settings) still go through Postgres: no endpoint was found that
+# accepts a group setting payload (see README).
 
-- name: Look up the target group's id
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT group_id FROM groups WHERE name = '{{ kasm_group_name }}';"
-  register: kasm_group_id_lookup
+- name: Ensure kasm_group_name is set
+  ansible.builtin.fail:
+    msg: "kasm_group_name is required"
+  when: kasm_group_name == ""
+
+- name: Check whether the persistent API key exists on this host
+  ansible.builtin.stat:
+    path: "{{ kasm_group_api_key_file }}"
+  register: kasm_group_api_key_stat
+
+- name: Fail with guidance if no API key is available yet
+  ansible.builtin.fail:
+    msg: >-
+      {{ kasm_group_api_key_file }} does not exist on this host. Run
+      kasm_workspace at least once first to bootstrap the persistent API key.
+  when: not kasm_group_api_key_stat.stat.exists
+
+- name: Read the persistent API key
+  ansible.builtin.slurp:
+    path: "{{ kasm_group_api_key_file }}"
+  register: kasm_group_api_key_content
+  no_log: true
+
+- name: Set API credential facts
+  ansible.builtin.set_fact:
+    kasm_group_api_key: "{{ (kasm_group_api_key_content.content | b64decode | from_json).api_key }}"
+    kasm_group_api_key_secret: "{{ (kasm_group_api_key_content.content | b64decode | from_json).api_key_secret }}"
+  no_log: true
+
+- name: List Kasm groups
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_groups"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_group_api_key }}"
+      api_key_secret: "{{ kasm_group_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_group_list
   changed_when: false
+  no_log: true
 
-# kasm_group_state only supports "present" on purpose: there is no confirmed
-# public API nor a verified minimal schema for safely deleting a Kasm group
-# (risk of leaving orphaned group_users/group_permissions rows, or — worse —
-# deleting a built-in group like "All Users" that Kasm itself depends on).
-# Creation is additive and fails loudly (non-zero psql exit) rather than
-# silently if the "groups" table has NOT NULL columns this INSERT doesn't
-# account for, instead of guessing at a DELETE that could break Kasm.
-- name: Create the group if it does not exist yet ({{ kasm_group_state }})
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -c
-    "INSERT INTO groups (name, priority) VALUES ('{{ kasm_group_name }}', {{ kasm_group_priority }});"
+- name: Find the target group by its exact name
+  ansible.builtin.set_fact:
+    kasm_group_existing: "{{ kasm_group_list.json.groups | selectattr('name', 'equalto', kasm_group_name) | list | first | default(None) }}"
+
+# Kasm rejects a second group with the same priority, and the cluster playbook
+# runs this role once per group with the same variables. So an empty
+# kasm_group_priority takes the next free value above the custom groups.
+- name: Choose the priority for a new group
+  ansible.builtin.set_fact:
+    kasm_group_priority_to_use: >-
+      {{ kasm_group_priority
+         if (kasm_group_priority | string | length > 0)
+         else ((kasm_group_list.json.groups | rejectattr('is_system') | map(attribute='priority') | list + [99]) | max + 1) }}
+  when: kasm_group_existing is none
+
+- name: Create the group if it does not exist yet
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/create_group"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_group_api_key }}"
+      api_key_secret: "{{ kasm_group_api_key_secret }}"
+      target_group:
+        name: "{{ kasm_group_name }}"
+        priority: "{{ kasm_group_priority_to_use | int }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_group_created
+  # Kasm answers HTTP 200 with error_message on failure (for example a duplicate
+  # priority). The check is a separate task: no_log hides this task's output.
+  failed_when: false
+  changed_when: kasm_group_created.json.group is defined
+  when: kasm_group_existing is none
+  no_log: true
+
+- name: Fail with Kasm's message if the group was not created
+  ansible.builtin.fail:
+    msg: "Kasm did not create group {{ kasm_group_name }}: {{ kasm_group_created.json.error_message | default('no group in the reply', true) }}"
   when:
-    - kasm_group_state == "present"
-    - kasm_group_id_lookup.stdout | trim == ""
-  changed_when: true
-
-- name: Re-check the group's id after creation
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT group_id FROM groups WHERE name = '{{ kasm_group_name }}';"
-  # Registered under its own name, never reused from the initial lookup
-  # above: re-registering a *conditional* task onto the same variable
-  # overwrites it with a "skipped" result (no .stdout key at all) whenever
-  # the condition is false, breaking every task after it that still expects
-  # the original lookup's .stdout. Confirmed the hard way on Contabo E2E
-  # testing (2026-10-09) when the group already existed and this task
-  # (correctly) skipped.
-  register: kasm_group_id_recheck
-  changed_when: false
-  when: kasm_group_id_lookup.stdout | trim == ""
+    - kasm_group_existing is none
+    - kasm_group_created.json.group is not defined
 
 - name: Set the group id fact
   ansible.builtin.set_fact:
     kasm_group_id: >-
-      {{ (kasm_group_id_recheck.stdout
-          if (kasm_group_id_recheck is defined and kasm_group_id_recheck is not skipped)
-          else kasm_group_id_lookup.stdout) | trim }}
+      {{ (kasm_group_created.json.group.group_id if kasm_group_existing is none
+          else kasm_group_existing.group_id) | replace('-', '') | lower }}
 
-- name: Fail if the group still does not exist
+- name: List the workspaces (images) to resolve the grants
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_images"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_group_api_key }}"
+      api_key_secret: "{{ kasm_group_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_group_images
+  changed_when: false
+  when: kasm_group_workspace_names | length > 0
+  no_log: true
+
+- name: Fail if a workspace name does not match exactly one workspace
   ansible.builtin.fail:
     msg: >-
-      Kasm group '{{ kasm_group_name }}' not found and could not be created
-      (kasm_group_state=present is the only supported state; see README for
-      why 'absent' is not implemented)
-  when: kasm_group_id == ""
+      Workspace '{{ item }}' matches
+      {{ kasm_group_images.json.images | selectattr('friendly_name', 'equalto', item) | list | length }}
+      workspaces (expected exactly 1)
+  loop: "{{ kasm_group_workspace_names }}"
+  loop_control:
+    label: "{{ item }}"
+  when: kasm_group_workspace_names | length > 0 and (kasm_group_images.json.images | selectattr('friendly_name', 'equalto', item) | list | length) != 1
 
+- name: Resolve each granted workspace by its exact display name
+  ansible.builtin.set_fact:
+    kasm_group_workspace_ids: "{{ kasm_group_workspace_ids | default([]) + [matches[0].image_id | replace('-', '') | lower] }}"
+  vars:
+    matches: "{{ kasm_group_images.json.images | selectattr('friendly_name', 'equalto', item) | list }}"
+  loop: "{{ kasm_group_workspace_names }}"
+  loop_control:
+    label: "{{ item }}"
+  when: kasm_group_workspace_names | length > 0
+
+- name: Read the workspaces already granted to the group
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/admin/get_images_group"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_group_api_key }}"
+      api_key_secret: "{{ kasm_group_api_key_secret }}"
+      target_group:
+        group_id: "{{ kasm_group_id }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_group_grants
+  changed_when: false
+  when: kasm_group_workspace_names | length > 0
+  no_log: true
+
+- name: Grant the missing workspaces to the group
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/admin/add_images_group"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_group_api_key }}"
+      api_key_secret: "{{ kasm_group_api_key_secret }}"
+      target_group:
+        group_id: "{{ kasm_group_id }}"
+      target_image:
+        image_id: "{{ item }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_group_grant_added
+  # add_images_group is not idempotent: a second call for the same pair adds a duplicate row.
+  failed_when: false
+  changed_when: true
+  loop: "{{ kasm_group_workspace_ids | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  when: item not in (kasm_group_grants.json.images | default([]) | map(attribute='image_id') | map('replace', '-', '') | map('lower') | list)
+  no_log: true
+
+- name: Fail with Kasm's message if a workspace grant was rejected
+  ansible.builtin.fail:
+    msg: >-
+      Kasm rejected the grant of workspace {{ item.item }} to group {{ kasm_group_name }}:
+      {{ item.json.error_message | default('no error message', true) }}
+  loop: "{{ kasm_group_grant_added.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item is not skipped and item.json is defined and 'error_message' in item.json
+
+- name: Verify the workspace grants
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/admin/get_images_group"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_group_api_key }}"
+      api_key_secret: "{{ kasm_group_api_key_secret }}"
+      target_group:
+        group_id: "{{ kasm_group_id }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_group_grants_verify
+  changed_when: false
+  when: kasm_group_workspace_names | length > 0
+  no_log: true
+
+- name: Fail if a granted workspace is missing after the update
+  ansible.builtin.fail:
+    msg: "Workspace {{ item }} is not granted to group {{ kasm_group_name }} after add_images_group"
+  loop: "{{ kasm_group_workspace_ids | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  when: item not in (kasm_group_grants_verify.json.images | map(attribute='image_id') | map('replace', '-', '') | map('lower') | list)
+
+# Group settings: Postgres, unchanged. Each setting's current value is read
+# first and the UPSERT only runs when it differs from the desired one.
 - name: Read each setting's current value
   ansible.builtin.command: >
     {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
@@ -112,46 +259,3 @@
   loop: "{{ kasm_group_setting_values }}"
   loop_control:
     label: "{{ item.name }}"
-
-- name: Resolve workspaces granted to this group
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT image_id FROM images WHERE friendly_name = convert_from(decode('{{ item | b64encode }}', 'base64'), 'UTF8');"
-  register: kasm_group_workspace_ids
-  changed_when: false
-  failed_when: kasm_group_workspace_ids.rc != 0 or kasm_group_workspace_ids.stdout_lines | length != 1
-  loop: "{{ kasm_group_workspace_names }}"
-
-- name: Check existing workspace grants
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT count(*) FROM group_images WHERE group_id = '{{ kasm_group_id }}'
-    AND image_id = '{{ item.stdout | trim }}';"
-  register: kasm_group_workspace_grants
-  changed_when: false
-  loop: "{{ kasm_group_workspace_ids.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-
-- name: Grant missing workspaces to the group
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -c
-    "INSERT INTO group_images (group_id, image_id)
-    VALUES ('{{ kasm_group_id }}', '{{ item.item.stdout | trim }}');"
-  when: item.stdout | trim == "0"
-  changed_when: true
-  loop: "{{ kasm_group_workspace_grants.results }}"
-  loop_control:
-    label: "{{ item.item.item }}"
-
-- name: Verify workspace grants
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT count(*) FROM group_images WHERE group_id = '{{ kasm_group_id }}'
-    AND image_id = '{{ item.stdout | trim }}';"
-  register: kasm_group_workspace_verify
-  changed_when: false
-  failed_when: kasm_group_workspace_verify.rc != 0 or kasm_group_workspace_verify.stdout | trim != "1"
-  loop: "{{ kasm_group_workspace_ids.results }}"
-  loop_control:
-    label: "{{ item.item }}"

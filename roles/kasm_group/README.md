@@ -8,17 +8,27 @@ Extracted out of what used to be a single "configure everything after
 install" script so it can be run against any group, re-run safely, and
 report accurate changed/unchanged status per setting.
 
-Not covered by any Galaxy role, and there is no working public API for
-this either: the public `update_setting` endpoint rejects every payload
-tried, and these are per-group overrides stored in `group_settings`, not
-the (encrypted) global settings. Writes go directly to Kasm's Postgres.
+Not covered by any Galaxy role. The group itself is handled through Kasm's
+API: `get_groups` and `create_group` (public), and the workspace grants with
+`get_images_group` and `add_images_group` (the admin API, the same one the web
+UI uses, which accepts the persistent API key). The group settings are the
+exception: they are per-group overrides in `group_settings` and no public
+endpoint accepted a payload (the public `update_setting` rejects every one
+tried), so they still write to Kasm's Postgres through `kasm_db_exec`.
 
 ## Idempotency
 
-Each setting's current value is read first; the UPSERT for a given setting
-only runs when it differs from the desired value. A second run against an
-already-configured group reports no changes — checked in the end-to-end
-run against a real Kasm server.
+The group is looked up with `get_groups` and created only when missing. A
+workspace grant is added only when `get_images_group` does not list it,
+because `add_images_group` adds a duplicate row when called twice. Each
+setting's current value is read first; the UPSERT for a given setting only runs
+when it differs from the desired value. A second run against a configured group
+reports no changes.
+
+Kasm checks the group priority: a second group with the same priority is
+rejected. With `kasm_group_priority` empty the role takes the next free value
+(one above the highest custom group, 100 when there are none). A rejected
+creation stops the run with Kasm's message.
 
 ## Group lifecycle: create, never delete
 
@@ -40,13 +50,15 @@ If you need to remove a group, do it from Kasm's admin UI.
 |---|---|---|
 | `kasm_group_name` | `All Users` | Target group; re-run the role with a different value to configure another group |
 | `kasm_group_state` | `present` | Only `present` is supported (see above) |
-| `kasm_group_priority` | `100` | Used only when creating a new group |
+| `kasm_group_priority` | `""` (next free) | Priority of a new group. Kasm requires it to be unique; empty takes one above the highest custom group, or `100` when there are none |
 | `kasm_group_workspace_names` | `[]` | Workspace display names (`images.friendly_name`) to grant to this group; each must exist and be unambiguous. An empty list leaves grants unchanged |
 | `kasm_group_keepalive_seconds` | `3600` | Session keepalive timeout |
 | `kasm_group_keepalive_action` | `pause` | `pause` or `delete` when the keepalive expires |
 | `kasm_group_allow_clipboard_down` / `_up` / `_seamless` | `false` | Clipboard hardening |
 | `kasm_group_allow_downloads` / `_uploads` / `_printing` | `false` | File/printing hardening |
-| `kasm_db_exec` | `docker exec kasm docker exec kasm_db` | Command prefix that reaches the Kasm PostgreSQL container. The default is the all-in-one install (`kasm` role); for the official host install (manager) use `docker exec kasm_db` |
+| `kasm_url` | `https://127.0.0.1:443` | Kasm base URL for the API calls |
+| `kasm_group_api_key_file` | `{{ kasm_dir }}/.kasm_api_key.json` | Persistent API key bootstrapped by `kasm_workspace` |
+| `kasm_db_exec` | `docker exec kasm docker exec kasm_db` | Command prefix that reaches the Kasm PostgreSQL container. Used only for the group settings. The default is the all-in-one install (`kasm` role); for the official host install (manager) use `docker exec kasm_db` |
 
 Image-pruning mode (`prune_images_mode`) is server-wide, not per group, and
 stays as its own task in [`kasm`](../kasm/README.md) instead of living here.
