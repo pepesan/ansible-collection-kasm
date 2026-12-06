@@ -15,13 +15,30 @@
   failed_when: false
   when: kasm_agent_stop_script.stat.exists
 
-# Kasm's host unit would start the agent again with the same bad token on reboot.
-- name: Stop and disable kasm.service
+# Kasm's host units would start the agent again with the same bad token on reboot.
+- name: Stop and disable the Kasm host units
   ansible.builtin.systemd_service:
-    name: kasm.service
+    name: "{{ item }}"
     state: stopped
     enabled: false
+  loop:
+    - kasm.service
+    - kasm-network-plugin.service
   failed_when: false
+
+- name: Remove the Kasm host unit files
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop:
+    - kasm.service
+    - kasm-network-plugin.service
+  register: kasm_agent_partial_units
+
+- name: Reload systemd after removing the Kasm host units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: kasm_agent_partial_units.changed
 
 - name: Remove the Kasm containers left by the failed installation
   ansible.builtin.shell: >-
