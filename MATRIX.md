@@ -257,4 +257,12 @@ Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `f
 | Value outside `pause`, `stop`, `delete`: the role fails before calling Kasm, with the message | Passed |
 | Test group restored to `pause` | Passed |
 
-Not verified: what a session does when its keepalive expires with `stop`. The timeout is one hour; this run only checked that Kasm accepts the value.
+Expiry with `stop` (2026-12-06, Kasm 1.19.0 test server, 60 s keepalive set on the test group, one real desktop session of a probe user without any client connected).
+
+The keepalive date recorded was 11:10:00 and the expiration date 11:11:00 (VM clock). From the first sample at 11:12:17, sampled every 20 s for four minutes:
+
+| Time (VM clock) | `kasms.operational_status` | Container |
+|---|---|---|
+| 11:12:17 to 11:14:18 | `stopped` | `Exited (0)`, no restart |
+
+So with `stop` the session ends in `stopped` and its container exits; the disk is kept, as the role documents. The one-hour default was not tested.

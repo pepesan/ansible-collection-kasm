@@ -58,7 +58,7 @@ Si necesitas borrar un grupo, hazlo desde el panel de administración de Kasm.
 | `kasm_url` | `https://127.0.0.1:443` | URL base de Kasm para las llamadas a la API |
 | `kasm_group_api_key_file` | `{{ kasm_dir }}/.kasm_api_key.json` | API key persistente que deja `kasm_workspace` |
 | `kasm_group_keepalive_seconds` | `3600` | Timeout de keepalive de sesión |
-| `kasm_group_keepalive_action` | `pause` | `pause`, `stop` o `delete` cuando expira el keepalive. `stop` conserva el disco y libera la memoria; `pause` mantiene la sesión en memoria. Kasm 1.19 acepta `stop` (comprobado al leerlo en un servidor real); lo que hace al expirar aún no está verificado |
+| `kasm_group_keepalive_action` | `pause` | `pause`, `stop` o `delete` cuando expira el keepalive. `stop` conserva el disco y libera la memoria; `pause` mantiene la sesión en memoria. con un keepalive de 60 s y sin cliente, la sesión pasó a `stopped` y el contenedor a `Exited (0)` al expirar, y no volvió sola (Kasm 1.19.0, servidor de prueba) |
 | `kasm_group_allow_clipboard_down` / `_up` / `_seamless` | `false` | Bastionado de portapapeles |
 | `kasm_group_allow_downloads` / `_uploads` / `_printing` | `false` | Bastionado de ficheros/impresión |
 
