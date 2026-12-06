@@ -16,6 +16,14 @@ kasm_uninstall_abort_on_active_sessions: false
 # manager: command prefix that reaches the Kasm PostgreSQL container.
 kasm_uninstall_db_exec: "docker exec kasm_db"
 
+# manager/agent: host units written by the official install (names under
+# /etc/systemd/system) and the helper that kasm_manager installs in /usr/local/sbin.
+kasm_uninstall_host_units:
+  - kasm.service
+  - kasm-network-plugin.service
+  - kasm-db-firewall.service
+kasm_uninstall_db_port_helper: /usr/local/sbin/kasm-restrict-db-port
+
 # Same path used by the kasm role to install — must match to find anything.
 kasm_dir: /opt/kasm
 
