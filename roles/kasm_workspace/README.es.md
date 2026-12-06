@@ -11,8 +11,8 @@ cubre el ciclo de vida de un workspace: creación (`create_image`), existencia
 y lecturas (`get_images`), actualización (`update_image`), borrado
 (`delete_image`), sesiones (`get_kasms`, `destroy_kasm`), zonas (`get_zones`)
 y Session Staging (`get_staging_configs`, `create_staging_config`,
-`update_staging_config`). Sigue habiendo SQL directo para el bootstrap de la
-API key y para las búsquedas del autostart en `files/create_workspace.sh`.
+`update_staging_config`). Sigue habiendo SQL directo solo para el bootstrap de la
+API key en `files/create_workspace.sh`.
 Los scripts se mantienen como bash envueltos por el rol en vez de tasks
 `ansible.builtin.uri`: el bootstrap de la API key (bloqueo de fichero) y el
 parseo de respuestas son demasiado complejos para que eso simplifique algo.
@@ -50,7 +50,7 @@ Las variables se agrupan por lo que configuran, no solo alfabéticamente:
   arranque en frío de la imagen: `kasm_workspace_autostart_enabled` (por
   defecto `false`), `_user` (por defecto `user@kasm.local`),
   `_timeout_seconds` (por defecto `600`). Usa la API pública `request_kasm`
-  con la API key persistente (que ya tiene el permiso 100). Idempotente: si
+  con la API key persistente (que ya tiene el permiso 100), y solo usa la API pública (`get_users`, `get_images`, `get_kasms`, `request_kasm`, `get_kasm_status`). El lanzamiento usa `persistent_profile_mode: Enabled`, igual que `kasm_session`, para que la sesión monte el perfil del workspace. Mientras Kasm responde «No resources are available» (la imagen aún se prepara justo después de crear el workspace), el lanzamiento se reintenta hasta el timeout. Idempotente: si
   el usuario ya tiene una sesión de ese workspace, no lanza otra. Un
   problema aquí (usuario inexistente, sesión que no llega a `running` a
   tiempo) es un aviso, nunca un fallo de la creación del workspace.

@@ -11,8 +11,7 @@ lifecycle of a workspace: create (`create_image`), existence and reads
 (`get_images`), update (`update_image`), delete (`delete_image`), sessions
 (`get_kasms`, `destroy_kasm`), zones (`get_zones`) and Session Staging
 (`get_staging_configs`, `create_staging_config`, `update_staging_config`).
-Direct SQL is still used for the API key bootstrap and for the autostart
-lookups in `files/create_workspace.sh`. The scripts stay as bash wrapped by the
+Direct SQL is still used only for the API key bootstrap in `files/create_workspace.sh`. The scripts stay as bash wrapped by the
 role instead of `ansible.builtin.uri` tasks: the API key bootstrap (file
 locking) and the response parsing are too involved for that to simplify
 anything.
@@ -49,8 +48,13 @@ Variables are grouped by what they configure, not just alphabetically:
   login finds a session already running instead of a cold start of the
   image: `kasm_workspace_autostart_enabled` (default `false`),
   `_user` (default `user@kasm.local`), `_timeout_seconds` (default `600`).
-  Uses the public `request_kasm` API with the persistent API key (which
-  already holds permission 100). Idempotent: if the user already has a
+  Uses the public API only (`get_users`, `get_images`, `get_kasms`,
+  `request_kasm`, `get_kasm_status`) with the persistent API key (which
+  already holds permission 100). The launch uses `persistent_profile_mode:
+  Enabled`, like `kasm_session`, so the session mounts the workspace profile.
+  While Kasm answers "No resources are available" (the image is still being
+  prepared right after the workspace is created), the launch is retried until
+  the timeout. Idempotent: if the user already has a
   session of that workspace, nothing is launched. A problem here (unknown
   user, session not running in time) is a warning, never a failure of the
   workspace creation. **Cost:** a running session permanently reserves the

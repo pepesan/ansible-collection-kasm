@@ -112,6 +112,19 @@ Kasm's server log: `AttributeError: 'list' object has no attribute 'split'` (`pa
 | Create a new workspace with a category | Passed |
 | Delete both workspaces | Passed |
 
+## Autostart through the public API (`kasm_workspace`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-workspace-autostart-api`:
+
+| Case | Result |
+|---|---|
+| Create a workspace with autostart for `user@kasm.local`: session started and running | Passed (about 20 s after the launch) |
+| Kasm answers "No resources are available" right after the workspace is created: the launch is retried until it succeeds | Passed (observed in the first attempt; the retry covered it) |
+| Repeat the playbook: the existing autostart session is reported, no second session | Passed |
+| Unknown autostart user: warning, workspace unchanged, no session | Passed |
+| Persistent profile set: the autostart session mounts `/profiles/<user>/<image_id>` at `/home/kasm-user` | Passed |
+| Delete the workspace with its autostart session open: session closed through the API, workspace removed | Passed |
+
 ## Automated checks
 
 CI and the release workflow run:
