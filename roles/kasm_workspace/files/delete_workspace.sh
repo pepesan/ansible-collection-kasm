@@ -7,9 +7,9 @@
 #   KASM_IMAGE=user/image:tag  bash delete_workspace.sh   # deletes only that image
 #   KASM_CLEAN_ALL=true        bash delete_workspace.sh   # deletes ALL registered workspaces
 #
-# Before deleting the workspace record, closes (docker rm -f) any session
-# currently open using that image — otherwise "docker rmi" fails because the
-# image is in use, leaving an orphaned container with no workspace to belong to.
+# Before deleting the workspace record, closes every session currently open on
+# that workspace (get_kasms + destroy_kasm) — otherwise "docker rmi" fails
+# because the image is in use, leaving an orphaned container behind.
 #
 # By default DOES delete the persistent profile directories of users who used
 # each workspace (IRREVERSIBLE, loses those users' desktop/documents for that
@@ -36,12 +36,6 @@ DIND_CLEANUP="${KASM_DIND_CLEANUP:-true}"
 
 KASM_URL="https://127.0.0.1:443"
 API_KEY_FILE="${KASM_DIR:-/opt/kasm}/.kasm_api_key.json"
-
-PSQL() {
-  # Unquoted on purpose: KASM_DB_EXEC is a multi-word command prefix.
-  # shellcheck disable=SC2086
-  ${KASM_DB_EXEC:-docker exec kasm docker exec kasm_db} psql -U kasmapp -d kasm "$@"
-}
 
 # Public API call with the persistent key. Prints the JSON response; fails on
 # an HTTP error or when the response carries an error_message. The key is read
@@ -121,34 +115,44 @@ print("\t".join([
   IFS=$'\t' read -r IMAGE_ID IMAGE_ID_DASHED OTHERS_SAME_IMAGE PERSISTENT_PROFILE_PATH <<< "$SELECTED"
   echo "OK Workspace found: image_id=${IMAGE_ID}"
 
-  # Close open sessions of this workspace first: if the Docker image is
-  # deleted while a session container is still running, "docker rmi" fails
-  # because it's in use, and the container is left orphaned (no row in
-  # "images" to point to). Deleted by "ancestor" (every container started
-  # from this image), not by user_id, to avoid depending on any API key or
-  # on which user opened it.
+  # Close this workspace's sessions through the API before the catalog entry
+  # goes: if the Docker image is deleted while a session container still runs,
+  # "docker rmi" fails and the container is left behind. Matched by image_id,
+  # so other workspaces that share the image keep their sessions.
   echo ""
-  echo ">> Checking for active sessions of this workspace..."
-  local SESSION_CONTAINERS=""
-  if [ "$DIND_CLEANUP" = "true" ] && [ "$OTHERS_SAME_IMAGE" != "0" ]; then
-    echo "   (another workspace uses image ${IMAGE_NAME}: its sessions are left running)"
-  elif [ "$DIND_CLEANUP" = "true" ]; then
-    SESSION_CONTAINERS=$(docker exec kasm docker ps -q --filter "ancestor=${IMAGE_NAME}")
-  else
-    echo "   (KASM_DIND_CLEANUP=false: session containers live on the agents, not checked here)"
-  fi
-  if [ -n "$SESSION_CONTAINERS" ]; then
-    echo ">> Closing active session(s): $(echo "$SESSION_CONTAINERS" | tr '\n' ' ')"
-    docker exec kasm docker rm -f $SESSION_CONTAINERS
-    echo "OK Session(s) closed."
-  elif [ "$DIND_CLEANUP" = "true" ] && [ "$OTHERS_SAME_IMAGE" = "0" ]; then
+  echo ">> Closing this workspace's sessions (public API get_kasms + destroy_kasm)..."
+  local SESSIONS
+  SESSIONS=$(kasm_api get_kasms '{}' | IMAGE_ID="$IMAGE_ID" python3 -c '
+import json, os, sys, uuid
+want = os.environ["IMAGE_ID"].replace("-", "").lower()
+for k in json.load(sys.stdin)["kasms"]:
+    if str(k.get("image_id", "")).replace("-", "").lower() == want:
+        print("\t".join([k["kasm_id"], str(uuid.UUID(k["user_id"]))]))
+') || exit 1
+  if [ -z "$SESSIONS" ]; then
     echo "OK No active sessions of this workspace."
+  else
+    local KASM_ID USER_ID CLOSED=0
+    while IFS=$'\t' read -r KASM_ID USER_ID; do
+      [ -z "$KASM_ID" ] && continue
+      kasm_api destroy_kasm "{\"user_id\": \"${USER_ID}\", \"kasm_id\": \"${KASM_ID}\"}" >/dev/null || {
+        echo "ERROR Kasm did not close session ${KASM_ID}. Workspace '${IMAGE_NAME}' was not deleted." >&2
+        exit 1
+      }
+      CLOSED=$((CLOSED + 1))
+    done <<< "$SESSIONS"
+    # Verify: a closed session must no longer be listed for this workspace.
+    local LEFT
+    LEFT=$(kasm_api get_kasms '{}' | IMAGE_ID="$IMAGE_ID" python3 -c '
+import json, os, sys
+want = os.environ["IMAGE_ID"].replace("-", "").lower()
+print(sum(1 for k in json.load(sys.stdin)["kasms"] if str(k.get("image_id", "")).replace("-", "").lower() == want))') || exit 1
+    if [ "$LEFT" != "0" ]; then
+      echo "ERROR ${LEFT} session(s) of '${IMAGE_NAME}' are still listed after destroy_kasm. Workspace not deleted." >&2
+      exit 1
+    fi
+    echo "OK ${CLOSED} session(s) closed."
   fi
-  # Also clean up any "kasms" row still pointing at those already-removed
-  # containers (same orphaned-row pattern as a RestartPolicy unless-stopped
-  # surviving a restart with operational_status=running but no real
-  # container behind it).
-  PSQL -c "DELETE FROM kasms WHERE image_id = '${IMAGE_ID_DASHED}';" >/dev/null
 
   # Persistent profile directories are looked up on disk (glob inside the
   # DinD), not in the "kasms" table: that table only has ACTIVE/recent

@@ -6,7 +6,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
-- `kasm_workspace` `absent` removes the catalog entry with Kasm's public API (`delete_image`) and reads the workspaces with `get_images`. The SQL on `images` is gone. Closing the sessions and the `kasms` cleanup still use SQL (next change).
+- `kasm_workspace` `absent` removes the catalog entry with Kasm's public API (`delete_image`) and reads the workspaces with `get_images`. The SQL on `images` is gone.
+- `kasm_workspace` `absent` closes the sessions of the workspace with `get_kasms` and `destroy_kasm` instead of `docker rm -f` and `DELETE FROM kasms`. Only the sessions of that workspace (matched by `image_id`) are closed, so another workspace that shares the image keeps its sessions. The manager path (`kasm_workspace_dind_cleanup: false`) now closes them too; before, it left them alone. The script no longer runs SQL.
 
 ## [0.2.3] - 2026-11-16
 
