@@ -44,7 +44,7 @@
     msg: >-
       {{ kasm_manager_hostname }} does not answer on TCP 443 from
       {{ inventory_hostname }}. Check DNS and the firewalls. Nothing was installed.
-  when: kasm_agent_manager_port is failed
+  when: kasm_agent_manager_port.rc | default(0) != 0
 
 - name: Install Docker Engine and Kasm host prerequisites
   ansible.builtin.include_role:
