@@ -113,7 +113,7 @@ behaves exactly as before:
 |---|---|---|
 | `KASM_RELEASE_DIR` | `/kasm_release` | Directory with the extracted release (`install.sh`, `profiles/`). |
 | `KASM_INSTALL_ARGS` | `--install-profile noninteractive` | `install.sh` arguments (the admin/user passwords are appended). |
-| `KASM_PASSWORDS_IN_ARGS` | `true` | `false` for roles that do not seed the database (app). |
+| `KASM_PASSWORDS_IN_ARGS` | `true` | `false` for roles that do not seed the database (app, agent). With `false`, `KASM_ADMIN_PASSWORD` and `KASM_USER_PASSWORD` are not required. |
 | `KASM_REQUIRED_SERVICES` | `kasm_db kasm_api kasm_manager` | Containers that must be running for the install to count as successful. |
 | `KASM_INSTALL_MARKER` | `/opt/kasm_install_complete` | Marker written only after success. |
 | `KASM_DOCKER` | `docker` | Command prefix to run Docker (may be several words). |

@@ -124,7 +124,7 @@ Los secretos solo viajan en variables de entorno (`KASM_CSV_<COLUMNA>`), nunca e
 ## Desinstalar
 
 [`kasm_uninstall`](../roles/kasm_uninstall/README.es.md) acepta `kasm_uninstall_layout: agent` o `manager`. Desinstale
-primero los agentes y el manager al final; Docker y `/etc/letsencrypt` se conservan. El playbook `kasm_uninstall` del
+primero los agentes y el manager al final; Docker y `/etc/letsencrypt` se conservan. Se retiran también los restos del host de la instalación oficial (unidades `kasm.service`, `kasm-network-plugin.service`, `kasm-db-firewall.service`, las reglas de firewall del 5432, los plugins Docker de Kasm y `/var/log/kasm-*`). El playbook `kasm_uninstall` del
 paquete apunta al grupo `kasm`, así que use su propio play:
 
 ```yaml

@@ -16,6 +16,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - `kasm_manager` and `kasm_agent` answer the installer's optional prompts: `--ignore-dep-failures` (the "Would you like to continue (y/n)?" prompt when an optional dependency such as v4l2loopback fails) and, for the agent, `--no-swap-check` (the swap partition prompt). Before, the run waited forever on `/dev/tty`.
 - `kasm_agent` installs through `roles/kasm/files/fix_and_install_kasm.sh`, the same script as the manager and all-in-one roles. Its retries, plugin re-enabling and core-service check are shared. The role keeps the registration check (`agent_verify.sh`, which replaces `agent_install.sh`) and writes its marker only after the agent is seen sending heartbeats. The wrapper no longer requires `KASM_ADMIN_PASSWORD` and `KASM_USER_PASSWORD` when `KASM_PASSWORDS_IN_ARGS=false`.
+- `kasm_agent` reports an installer failure with the last lines of `/var/log/kasm-agent-install.log`, with the registration token value replaced. Before, the install task's `no_log` hid the error and Ansible showed only `censored`.
 - `kasm_uninstall` (layouts `manager` and `agent`) also removes the host leftovers of the official install: the units `kasm.service`, `kasm-network-plugin.service` and `kasm-db-firewall.service`, the helper `/usr/local/sbin/kasm-restrict-db-port`, the 5432 `DROP` rules in `INPUT` and `DOCKER-USER` (IPv4 and IPv6), the Docker plugins `kasmweb/logger`, `kasmweb/sidecar` and `rclone`, and `/var/log/kasm-*` (the install logs hold the agent's registration token). `/etc/letsencrypt` is kept, as before.
 - `kasm_uninstall` (layout `allinone`) removes the AppArmor drop-in `/etc/sysctl.d/99-kasm-userns.conf` that the `kasm` role writes and restores `kernel.apparmor_restrict_unprivileged_userns` to `1`, the Ubuntu default. Before, the host kept the lowered value after the uninstall.
 - `kasm_session` stores the session id in one form (dashed). Kasm returns it with dashes when it launches a session and without them in the list of existing sessions; the boot-time recovery unit embedded the form of the run, so the first run after a launch changed the unit again. The unit is now identical on every run.
@@ -35,6 +36,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Known limits
 - Sessions already open keep the values they were created with; close and reopen the session to apply them.
+- `kasm_agent`: if the first run installed the container with a wrong registration token, a later run with the right token only verifies and keeps failing. Recover by removing the agent (`kasm_uninstall` layout `agent`) and running the role again. Deregistering the agent from the manager is still manual.
+- `kasm_agent`: the manager being unreachable on 443 is detected only after the installer gives up (about 9 minutes), with no prior check.
+- `kasm_workspace`: `update_image` rejects `categories` (HTTP 500), so an existing workspace does not converge its category.
 
 ### Fixed
 - Re-running `kasm_workspace` on an existing workspace no longer silently ignores a different size; the change is reported in the output.
