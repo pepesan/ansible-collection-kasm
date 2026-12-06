@@ -33,12 +33,7 @@
   loop:
     - kasm.service
     - kasm-network-plugin.service
-  register: kasm_agent_partial_units
-
-- name: Reload systemd after removing the Kasm host units
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  when: kasm_agent_partial_units.changed
+  notify: Reload systemd
 
 - name: Remove the Kasm containers left by the failed installation
   ansible.builtin.shell: >-
