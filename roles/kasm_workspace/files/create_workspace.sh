@@ -326,52 +326,105 @@ autostart_session() {
 
   echo ""
   echo ">> Autostart: launching a session of '${IMAGE_NAME}' for ${AUTOSTART_USER}..."
-  local USER_ID IMAGE_ID EXISTING RESPONSE KASM_ID STATUS ELAPSED=0
-  USER_ID=$(PSQL -t -c "SELECT user_id FROM users WHERE username = '${AUTOSTART_USER}';" | tr -d ' \n')
-  if [ -z "$USER_ID" ]; then
-    echo "WARNING Autostart: user '${AUTOSTART_USER}' does not exist. No session launched." >&2
-    return 0
-  fi
+  # Public API only (get_users, get_images, get_kasms, request_kasm,
+  # get_kasm_status). Problems are warnings: the workspace is already created.
+  KASM_URL="$KASM_URL" API_KEY="$API_KEY" API_KEY_SECRET="$API_KEY_SECRET" \
+  IMAGE_NAME="$IMAGE_NAME" WORKSPACE_NAME="$WORKSPACE_NAME" \
+  AUTOSTART_USER="$AUTOSTART_USER" AUTOSTART_TIMEOUT_SECONDS="$AUTOSTART_TIMEOUT_SECONDS" \
+  python3 - <<'PYEOF' || echo "WARNING Autostart: unexpected error talking to Kasm. No session launched." >&2
+import json, os, ssl, sys, time, urllib.request
 
-  # Canonical (dashed) image_id straight from the DB, whichever form the API
-  # returned it in.
-  # Match this workspace by image AND name: several workspaces may share an image.
-  IMAGE_ID=$(PSQL -t -c "SELECT image_id FROM images WHERE name = '${IMAGE_NAME}' AND friendly_name = '${WORKSPACE_NAME}';" | tr -d ' \n')
-  if [ -z "$IMAGE_ID" ]; then
-    echo "WARNING Autostart: workspace '${WORKSPACE_NAME}' (image '${IMAGE_NAME}') is not registered. No session launched." >&2
-    return 0
-  fi
+env = os.environ
+API = env["KASM_URL"] + "/api/public/"
+CREDS = {"api_key": env["API_KEY"], "api_key_secret": env["API_KEY_SECRET"]}
+# Localhost, self-signed certificate of the Kasm instance on this same host.
+CTX = ssl._create_unverified_context()
 
-  EXISTING=$(PSQL -t -c "SELECT kasm_id FROM kasms WHERE user_id = '${USER_ID}' AND image_id = '${IMAGE_ID}' LIMIT 1;" | tr -d ' \n')
-  if [ -n "$EXISTING" ]; then
-    echo "OK Autostart: ${AUTOSTART_USER} already has a session of this workspace (${EXISTING}). Autostart session already running."
-    return 0
-  fi
 
-  RESPONSE=$(curl -sk -X POST "${KASM_URL}/api/public/request_kasm" \
-    -H "Content-Type: application/json" \
-    -d "{\"api_key\": \"${API_KEY}\", \"api_key_secret\": \"${API_KEY_SECRET}\", \"user_id\": \"${USER_ID}\", \"image_id\": \"${IMAGE_ID}\"}") \
-    || RESPONSE="curl failed (code $?)"
+def call(endpoint, body):
+    req = urllib.request.Request(
+        API + endpoint,
+        data=json.dumps({**CREDS, **body}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, context=CTX, timeout=60) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if "error_message" in data and endpoint != "request_kasm":
+        raise RuntimeError("%s: %s" % (endpoint, data["error_message"]))
+    return data
 
-  KASM_ID=$(echo "$RESPONSE" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("kasm_id",""))' 2>/dev/null || true)
-  if [ -z "$KASM_ID" ]; then
-    # Never print the raw response on success (it carries a session token),
-    # only on failure, where it is the error payload.
-    echo "WARNING Autostart: request_kasm did not return a kasm_id. Response: ${RESPONSE}" >&2
-    return 0
-  fi
 
-  echo ">> Autostart: session ${KASM_ID} requested, waiting for it to be running (max ${AUTOSTART_TIMEOUT_SECONDS}s)..."
-  while [ "$ELAPSED" -lt "$AUTOSTART_TIMEOUT_SECONDS" ]; do
-    STATUS=$(PSQL -t -c "SELECT operational_status FROM kasms WHERE kasm_id = '${KASM_ID}';" | tr -d ' \n')
-    if [ "$STATUS" = "running" ]; then
-      echo "OK Autostart session started: ${KASM_ID} for ${AUTOSTART_USER} (${ELAPSED}s)."
-      return 0
-    fi
-    sleep 5
-    ELAPSED=$(( ELAPSED + 5 ))
-  done
-  echo "WARNING Autostart: session ${KASM_ID} is not running after ${AUTOSTART_TIMEOUT_SECONDS}s (last status: '${STATUS:-unknown}')." >&2
+def norm(value):
+    # get_users returns dashed UUIDs, get_images/get_kasms 32 hex digits.
+    return str(value or "").replace("-", "").lower()
+
+
+def warn(text):
+    print("WARNING Autostart: " + text, file=sys.stderr)
+
+
+def main():
+    users = [u for u in call("get_users", {}).get("users", []) if u.get("username") == env["AUTOSTART_USER"]]
+    if not users:
+        warn("user '%s' does not exist. No session launched." % env["AUTOSTART_USER"])
+        return
+    user_id = users[0]["user_id"]
+
+    # Match this workspace by image AND name: several workspaces may share an image.
+    images = [i for i in call("get_images", {}).get("images", [])
+              if i.get("name") == env["IMAGE_NAME"] and i.get("friendly_name") == env["WORKSPACE_NAME"]]
+    if not images:
+        warn("workspace '%s' (image '%s') is not registered. No session launched."
+             % (env["WORKSPACE_NAME"], env["IMAGE_NAME"]))
+        return
+    image_id = images[0]["image_id"]
+
+    existing = [k for k in call("get_kasms", {}).get("kasms", [])
+                if norm(k.get("user_id")) == norm(user_id) and norm(k.get("image_id")) == norm(image_id)]
+    if existing:
+        print("OK Autostart: %s already has a session of this workspace (%s). Autostart session already running."
+              % (env["AUTOSTART_USER"], existing[0]["kasm_id"]))
+        return
+
+    # persistent_profile_mode as kasm_session sends it: without it Kasm does not
+    # mount the workspace profile and the session would not keep the user's files.
+    timeout = int(env["AUTOSTART_TIMEOUT_SECONDS"])
+    # Right after a workspace is registered Kasm answers "No resources are
+    # available" for a while (the image is still being prepared): retry until the
+    # timeout, as kasm_session does.
+    elapsed, kasm_id, last_error = 0, None, ""
+    while elapsed < timeout:
+        launch = call("request_kasm", {"user_id": user_id, "image_id": image_id,
+                                       "persistent_profile_mode": "Enabled"})
+        kasm_id = launch.get("kasm_id")
+        if kasm_id:
+            break
+        # Print only the error message: the rest of the response may carry a session token.
+        last_error = launch.get("error_message") or "unexpected response"
+        time.sleep(10)
+        elapsed += 10
+    if not kasm_id:
+        warn("request_kasm did not return a kasm_id after %ds: %s" % (elapsed, last_error))
+        return
+
+    print(">> Autostart: session %s requested, waiting for it to be running (max %ds)..." % (kasm_id, timeout))
+    status = ""
+    while elapsed < timeout:
+        reply = call("get_kasm_status", {"user_id": user_id, "kasm_id": kasm_id})
+        status = reply.get("operational_status") or reply.get("kasm", {}).get("operational_status", "")
+        if status == "running":
+            print("OK Autostart session started: %s for %s (%ds)." % (kasm_id, env["AUTOSTART_USER"], elapsed))
+            return
+        time.sleep(5)
+        elapsed += 5
+    warn("session %s is not running after %ds (last status: '%s')." % (kasm_id, timeout, status or "unknown"))
+
+
+try:
+    main()
+except (RuntimeError, OSError, KeyError, ValueError) as err:
+    warn("%s. No session launched." % err)
+PYEOF
 }
 
 # Persistent API key: generated once per server and reused on later workspace
