@@ -23,12 +23,19 @@
 # With the manager unreachable, install.sh retries its health check for about
 # nine minutes before failing. Checking the port first fails in seconds, and
 # nothing has been installed yet.
-- name: Check that the manager answers on TCP 443
-  ansible.builtin.wait_for:
-    host: "{{ kasm_manager_hostname }}"
-    port: 443
-    timeout: 10
+# Runs on the agent itself (wait_for may be evaluated from the control node).
+- name: Check that the manager answers on TCP 443 from the agent
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "10"
+      - bash
+      - -c
+      - exec 3<>/dev/tcp/$1/443
+      - bash
+      - "{{ kasm_manager_hostname }}"
   register: kasm_agent_manager_port
+  changed_when: false
   failed_when: false
   when: not kasm_agent_marker_stat.stat.exists
 
