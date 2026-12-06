@@ -43,8 +43,12 @@ kasm_manager_db_hostname: "{{ ansible_facts['default_ipv4']['address'] | default
 # Extra install.sh arguments for each role (one string, split on spaces) and
 # sed expressions (a list) applied to install.sh before running it, for
 # installer quirks on a given OS (e.g. an OS check that rejects a new release).
-kasm_manager_db_extra_args: ""
-kasm_manager_app_extra_args: ""
+# --ignore-dep-failures: install.sh asks "Would you like to continue (y/n)?"
+# when an optional dependency (v4l2loopback, webcam) fails, and that prompt
+# reads /dev/tty, so under Ansible it waits forever. The flag makes the
+# installer continue with reduced functionality instead.
+kasm_manager_db_extra_args: "--ignore-dep-failures"
+kasm_manager_app_extra_args: "--ignore-dep-failures"
 kasm_manager_installer_patches: []
 
 # Containers that must be Up for the install to count as done. kasm_agent
