@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: kasm_server
+  description: Enables the Kasm servers (agents) that are registered but disabled, via the admin API (update_server)
+  author: pepesan
+  license: GPL-3.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+    - name: Debian
+      versions:
+        - bookworm
+        - trixie
+
+dependencies: []

@@ -112,6 +112,18 @@ Kasm's server log: `AttributeError: 'list' object has no attribute 'split'` (`pa
 | Create a new workspace with a category | Passed |
 | Delete both workspaces | Passed |
 
+## Enabling registered servers through the API (`kasm_server`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-server-api`. The only server in the VM is the local host; agents were not tested (no second node).
+
+| Case | Result |
+|---|---|
+| Server disabled, `kasm_server_enable_disabled: false`: not touched, still disabled in the API and in the database, `changed=0` | Passed |
+| Server disabled, default: enabled through `update_server`, `changed=1`, `enabled` true in the database | Passed |
+| Rerun with the server enabled: `changed=0` | Passed |
+
+Kasm's `update_server` takes the whole server object: with only the `server_id` inside `target_server` it answers "Unauthorized Action", and with the `server_id` at the top level "Missing required parameters". The prune mode (`servers.prune_images_mode`) was changed through the same call on the test server and restored to `No Prune`. It stays in SQL on the install path (see the role README).
+
 ## Group creation and grants through the API (`kasm_group`)
 
 Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-group-api`. The existing group `Alumnos` (created by the old SQL role, priority 100) was used as the already-existing case.

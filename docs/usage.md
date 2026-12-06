@@ -72,6 +72,7 @@ and effects. The workspace role groups its variables by function.
 | `kasm_session` | [Role README](../roles/kasm_session/README.md) |
 | `kasm_uninstall` | [Role README](../roles/kasm_uninstall/README.md) |
 | `kasm_user` | [Role README](../roles/kasm_user/README.md) |
+| `kasm_server` | [Role README](../roles/kasm_server/README.md) |
 | `kasm_workspace` | [Role README](../roles/kasm_workspace/README.md) |
 | `linux_user` | [Role README](../roles/linux_user/README.md) |
 | `student` | [Role README](../roles/student/README.md) |

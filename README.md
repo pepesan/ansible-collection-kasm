@@ -24,6 +24,7 @@ clean uninstall. Every step is idempotent: running it again changes nothing.
 | [`kasm_group`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_group/README.md) | Session policy and hardening of a Kasm group (keepalive, clipboard, downloads...) |
 | [`kasm_docker_image`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_docker_image/README.md) | Pulls or removes an image inside Kasm's Docker |
 | [`kasm_workspace`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_workspace/README.md) | Registers or deletes a workspace (default image: a small Ubuntu 26.04 desktop) |
+| [`kasm_server`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_server/README.md) | Enables the registered Kasm servers (agents register disabled) through the API
 | [`kasm_user`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_user/README.md) | Creates or deletes a Kasm user through the public API |
 | [`kasm_session`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_session/README.md) | Starts or destroys a user's session of a workspace |
 | [`kasm_uninstall`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_uninstall/README.md) | Removes Kasm for a clean reinstall |

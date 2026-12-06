@@ -15,6 +15,8 @@
 #                                Other kasm_workspace_* variables (cores, memory...) apply to all of them.
 #   kasm_cluster_groups          list of group names; empty = "All Users". kasm_group_* variables apply to all of them.
 #   kasm_cluster_users           list of {username, group, workspaces: [names], password (optional)}
+#   kasm_cluster_enable_agents    true (default): enable the agents once registered. Kasm registers them
+#                                disabled, so they get no sessions until enabled. false: leave them disabled.
 
 - name: Preflight every cluster node before any role runs
   ansible.builtin.import_playbook: pepesan.kasm.preflight_kasm_cluster
@@ -102,6 +104,12 @@
         kasm_group_workspace_names: "{{ kasm_cluster_workspaces | default([], true) | map(attribute='name') | list }}"
         kasm_group_name: "{{ item }}"
       loop: "{{ kasm_cluster_groups | default([], true) }}"
+
+    - name: Enable the registered servers (agents register disabled)
+      ansible.builtin.include_role:
+        name: pepesan.kasm.kasm_server
+      vars:
+        kasm_server_enable_disabled: "{{ kasm_cluster_enable_agents | default(true) }}"
 
     - name: Create the users with a generated password
       ansible.builtin.include_role:

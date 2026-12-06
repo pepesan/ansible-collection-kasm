@@ -1,0 +1,10 @@
+---
+kasm_dir: /opt/kasm
+kasm_url: "https://127.0.0.1:443"
+# Reuses the persistent API key bootstrapped by kasm_workspace (it is created
+# by the first workspace registration, so run this role after kasm_workspace).
+kasm_server_api_key_file: "{{ kasm_dir }}/.kasm_api_key.json"
+# true: enable every registered server whose "enabled" flag is off. Kasm
+# registers agents with it off, so they never receive sessions until enabled.
+# false: leave the flags as they are (to keep a server disabled on purpose).
+kasm_server_enable_disabled: true
