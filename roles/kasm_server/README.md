@@ -42,10 +42,10 @@ list again and fails if a server is still disabled.
         kasm_server_enable_disabled: false
 ```
 
-## Not covered
+## Image pruning
 
-The prune mode of the images (`servers.prune_images_mode`) is still set with
-SQL in `kasm` and `site_kasm_cluster`. The API key that this role needs is
-created by `kasm_workspace`, which runs after the install and after the
-images are pulled, and the prune mode has to be off before those pulls. Moving
-it to the API would need the key to exist before the first install.
+`kasm_server_prune_images_mode` sets the pruning mode of every server in the
+same update: `No Prune` keeps the images pulled ahead (the `kasm` role and the
+cluster playbook use it before the workspace images are pulled on the agents).
+Empty leaves it as it is. Enable and prune changes go out as one
+`update_server` call per server.

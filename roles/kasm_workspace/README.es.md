@@ -11,11 +11,12 @@ cubre el ciclo de vida de un workspace: creación (`create_image`), existencia
 y lecturas (`get_images`), actualización (`update_image`), borrado
 (`delete_image`), sesiones (`get_kasms`, `destroy_kasm`), zonas (`get_zones`)
 y Session Staging (`get_staging_configs`, `create_staging_config`,
-`update_staging_config`). Sigue habiendo SQL directo solo para el bootstrap de la
-API key en `files/create_workspace.sh`.
+`update_staging_config`). La API key persistente la crea el rol [`kasm_api_key`](../kasm_api_key/README.es.md),
+que `kasm_workspace` ejecuta primero; es el único SQL que queda en la ruta de la API.
+Si falta el fichero de clave, ese paso lo vuelve a crear antes de crear el workspace, así que el rol no se detiene con el mensaje de guía. Ese mensaje solo aparece al ejecutar `create_workspace.sh` directamente.
 Los scripts se mantienen como bash envueltos por el rol en vez de tasks
-`ansible.builtin.uri`: el bootstrap de la API key (bloqueo de fichero) y el
-parseo de respuestas son demasiado complejos para que eso simplifique algo.
+`ansible.builtin.uri`: el parseo de respuestas es demasiado complejo para que
+eso simplifique algo.
 
 ## Grupos de variables
 

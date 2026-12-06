@@ -1,0 +1,17 @@
+---
+# Creates the persistent API key once (SQL: api_configs and group_permissions)
+# or reuses it, and checks that it answers. Every role that calls the API
+# runs this first. The script is idempotent; "changed" only when it created a key.
+- name: Create or reuse the persistent Kasm API key
+  ansible.builtin.script: bootstrap_api_key.sh
+  environment:
+    KASM_DIR: "{{ kasm_api_key_dir }}"
+    KASM_URL: "{{ kasm_api_key_url }}"
+    KASM_DB_EXEC: "{{ kasm_api_key_db_exec }}"
+  register: kasm_api_key_bootstrap
+  changed_when: "'>> Created persistent API key' in kasm_api_key_bootstrap.stdout"
+  # No no_log: the script prints no secret, and its errors must show.
+
+- name: Show the bootstrap result
+  ansible.builtin.debug:
+    msg: "{{ kasm_api_key_bootstrap.stdout_lines | select('match', '>>') | list }}"

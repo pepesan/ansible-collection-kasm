@@ -216,3 +216,18 @@ DinD cache even when another workspace used it. Removed from the playbook in 0.2
 
 Not verified: a session started from a second workspace on the same image (autostart and real session), a name already
 used by a different image (checked only by reading the code), and opening repositories inside a session.
+
+## API key bootstrap and prune mode through the API (`kasm_api_key`, `kasm_server`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `feature/kasm-api-key-bootstrap`, with a full uninstall and install (`run-f8.sh`). Single-host run; the manager and agent paths were not tested on real nodes.
+
+| Case | Result |
+|---|---|
+| Install: `kasm_api_key` runs before the image pre-pull and creates the key | Passed |
+| Second run reuses the key: bootstrap `changed=0` | Passed |
+| Key rejected by Kasm (401) after the `api_configs` row is dropped: the key is regenerated | Passed |
+| Prune set to `Aggressive` is changed back to `No Prune` through `update_server` (API and `servers` agree) | Passed |
+| Rerun after the prune change: `changed=0` | Passed |
+| `kasm_workspace` with the key file removed: the bootstrap creates the key again, then the workspace is created | Passed (behaviour documented; the guidance message is not reached through the role) |
+
+The guidance message («Run kasm_api_key first») is only reached when `create_workspace.sh` runs without the key file, because `kasm_workspace` runs the bootstrap first.
