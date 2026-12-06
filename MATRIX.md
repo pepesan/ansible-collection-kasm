@@ -26,7 +26,7 @@ writers (`scripts/test_cluster_csv.py`: columns, upsert, order, mode 600, atomic
 `.credentials/`, secrets never on the command line) and a local run of the CSV tasks and of the preflight. No real-server
 end-to-end result of the cluster mode is recorded here yet.
 
-## Workspace resize in place (`kasm_workspace`, unreleased)
+## Workspace resize in place (`kasm_workspace`, 0.3.0)
 
 Checked end to end on 2026-12-05 on a disposable Ubuntu 24.04 LXD VM (8 vCPU, 20 GiB, Kasm 1.19.0, no-TLS install, role checkout from `feat/converger-workspace`):
 
@@ -186,7 +186,7 @@ The release workflow also checks that a pushed `vX.Y.Z` tag matches `galaxy.yml`
 
 The 2026-11-03/04 local E2E cycle used disposable LXD VMs and covered no-TLS installation, idempotence, user/workspace lifecycle, privileged DinD, and uninstall/reinstall. A separate real-server E2E on Rocky Linux 10.2 with Kasm 1.19.0 passed Let's Encrypt installation, trusted HTTPS, idempotent reinstall, user access, and a nested Docker run.
 
-The first post-session reboot left the existing Kasm session record but stopped its container. An initial recovery-unit attempt also started too early, before Kasm's API, manager, and agent were healthy; the container exited 137. The local, unreleased helper now waits for those components and verifies the existing container remains running.
+The first post-session reboot left the existing Kasm session record but stopped its container. An initial recovery-unit attempt also started too early, before Kasm's API, manager, and agent were healthy; the container exited 137. The helper now waits for those components and verifies the existing container remains running.
 
 A second reboot verified automatic recovery: systemd completed successfully, the same session/container returned to `running`, and its home marker, cached `alpine:3.20` image, and nested Docker daemon remained available. The post-reboot `kasm_session` rerun returned `changed=0`; HTTPS returned HTTP 200 with trusted TLS. The user confirmed the workspace opened before this reboot; visual resume after the second reboot remains unchecked. The Compose workload and restart-time measurement remain unverified.
 
