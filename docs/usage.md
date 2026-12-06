@@ -107,7 +107,7 @@ Frequently used variables:
 | `kasm_swap_file_size_mb` | `4096` | `kasm` | Swap file size |
 | `student_name` | `student` | `student` | Name of the Linux user |
 | `kasm_group_keepalive_seconds` | `3600` | `kasm_group` | Seconds before an idle session is paused or deleted |
-| `kasm_group_keepalive_action` | `pause` | `kasm_group` | `pause` or `delete` |
+| `kasm_group_keepalive_action` | `pause` | `kasm_group` | `pause`, `stop` or `delete` |
 
 Without TLS (for a local test): add `-e kasm_letsencrypt_enabled=false`.
 

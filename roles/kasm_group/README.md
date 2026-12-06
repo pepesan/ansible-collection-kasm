@@ -53,7 +53,7 @@ If you need to remove a group, do it from Kasm's admin UI.
 | `kasm_group_priority` | `""` (next free) | Priority of a new group. Kasm requires it to be unique; empty takes one above the highest custom group, or `100` when there are none |
 | `kasm_group_workspace_names` | `[]` | Workspace display names (`images.friendly_name`) to grant to this group; each must exist and be unambiguous. An empty list leaves grants unchanged |
 | `kasm_group_keepalive_seconds` | `3600` | Session keepalive timeout |
-| `kasm_group_keepalive_action` | `pause` | `pause` or `delete` when the keepalive expires |
+| `kasm_group_keepalive_action` | `pause` | `pause`, `stop` or `delete` when the keepalive expires. `stop` keeps the disk and frees the memory; `pause` keeps the session in memory. Kasm 1.19 accepts `stop` (read back on a real server); what it does at expiry is not verified yet |
 | `kasm_group_allow_clipboard_down` / `_up` / `_seamless` | `false` | Clipboard hardening |
 | `kasm_group_allow_downloads` / `_uploads` / `_printing` | `false` | File/printing hardening |
 | `kasm_url` | `https://127.0.0.1:443` | Kasm base URL for the API calls |

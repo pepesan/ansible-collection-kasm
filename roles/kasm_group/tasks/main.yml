@@ -10,6 +10,11 @@
     msg: "kasm_group_name is required"
   when: kasm_group_name == ""
 
+- name: Ensure kasm_group_keepalive_action is one Kasm accepts
+  ansible.builtin.fail:
+    msg: "kasm_group_keepalive_action must be pause, stop or delete (got {{ kasm_group_keepalive_action }})"
+  when: kasm_group_keepalive_action not in ['pause', 'stop', 'delete']
+
 - name: Check whether the persistent API key exists on this host
   ansible.builtin.stat:
     path: "{{ kasm_group_api_key_file }}"
