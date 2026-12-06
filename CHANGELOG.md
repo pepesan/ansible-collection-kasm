@@ -6,6 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- New role `kasm_server`: enables the registered servers (agents) that Kasm registers with `enabled` off, through the API (`get_servers`, `update_server`). The cluster playbook runs it after the groups and before the users. `kasm_cluster_enable_agents` (default `true`) turns it off.
 - `kasm_workspace` converges an existing workspace in place (same `image_id`): `present` with new `kasm_workspace_cores`, `kasm_workspace_memory_gb`, `kasm_workspace_privileged`, `kasm_workspace_gpu_count`, `kasm_workspace_description`, `kasm_workspace_enabled` or `kasm_workspace_session_time_limit` updates only the fields that differ, through Kasm's public `update_image`. Sessions and profiles of other workspaces are not touched.
 - `kasm_workspace_update_profile_path` (default `false`): applies `kasm_workspace_profile_path` to a workspace that already exists. It does not move the profile directories already on disk.
 - `kasm_workspace_delete_image` (default `true`): when `false`, deleting a workspace keeps its Docker image in Kasm's DinD, so a new workspace with the same image does not download it again.
