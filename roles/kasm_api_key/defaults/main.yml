@@ -1,0 +1,9 @@
+---
+# Names are prefixed on purpose: a caller passes its own kasm_dir / kasm_db_exec
+# as kasm_api_key_dir / kasm_api_key_db_exec. A variable passed under its own
+# name would refer to itself and recurse.
+kasm_api_key_dir: /opt/kasm
+kasm_api_key_url: "https://127.0.0.1:443"
+# Command prefix that reaches Kasm's PostgreSQL. All-in-one: the default.
+# Official manager: "docker exec kasm_db".
+kasm_api_key_db_exec: "docker exec kasm docker exec kasm_db"

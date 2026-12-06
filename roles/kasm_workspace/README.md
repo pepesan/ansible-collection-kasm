@@ -6,20 +6,16 @@ Creates or deletes a Kasm workspace (a registered image), chosen via
 `kasm_workspace_state: present|absent`. Requires Kasm already installed
 (run [`kasm`](../kasm/README.md) first).
 
-Not covered by any Galaxy role or collection. Kasm's public API covers more
-of this than first assumed: workspace creation (`create_image`) and the
-existence check (`get_images`) both use it. Still direct-SQL, though:
-deleting a workspace (no public `delete_image` endpoint exists), and zone
-lookup for Session Staging (no public `get_zones` endpoint). Staging itself
-*does* have a public API (`create_staging_config`/`update_staging_config`)
-— not yet switched over because its exact request schema hasn't been
-verified against a running instance; tracked as a follow-up (see the
-session plan). This mix of API calls and direct SQL is why
-`files/create_workspace.sh` and `files/delete_workspace.sh` stay as bash
-scripts wrapped by the role instead of being rewritten as
-`ansible.builtin.uri` tasks — the logic (API key bootstrap with file
-locking, conditional staging, response parsing) is too involved for that to
-simplify anything.
+Not covered by any Galaxy role or collection. Kasm's public API covers the
+lifecycle of a workspace: create (`create_image`), existence and reads
+(`get_images`), update (`update_image`), delete (`delete_image`), sessions
+(`get_kasms`, `destroy_kasm`), zones (`get_zones`) and Session Staging
+(`get_staging_configs`, `create_staging_config`, `update_staging_config`).
+The persistent API key is created by the [`kasm_api_key`](../kasm_api_key/README.md) role,
+which `kasm_workspace` runs first; it is the only SQL left on the API path.
+If the key file is missing, that step creates it again before the workspace is created, so the role does not stop with the guidance message. That message only appears when `create_workspace.sh` is run directly.
+The scripts stay as bash wrapped by the role instead of `ansible.builtin.uri`
+tasks: the response parsing is too involved for that to simplify anything.
 
 ## Variable groups
 
@@ -45,7 +41,7 @@ Variables are grouped by what they configure, not just alphabetically:
   `_expiration_hours`, `_zone_name`. Staging lives at the zone level in
   Kasm, not per workspace, which is why these are their own family instead
   of flat alongside the workspace-core variables. Requires the target zone
-  to already have a fixed `proxy_hostname` configured (not `$request_host$`)
+  to already have a fixed `proxy_hostname` **and** `allow_origin_domain` (neither may be `$request_host$`; Kasm rejects staging otherwise, and `upstream_auth_address` must not be `$request_host$` either)
   — if not, the script skips staging with a warning instead of failing the
   whole workspace creation.
 - **`_autostart`** — launches one session of the workspace for a Kasm user
@@ -53,8 +49,13 @@ Variables are grouped by what they configure, not just alphabetically:
   login finds a session already running instead of a cold start of the
   image: `kasm_workspace_autostart_enabled` (default `false`),
   `_user` (default `user@kasm.local`), `_timeout_seconds` (default `600`).
-  Uses the public `request_kasm` API with the persistent API key (which
-  already holds permission 100). Idempotent: if the user already has a
+  Uses the public API only (`get_users`, `get_images`, `get_kasms`,
+  `request_kasm`, `get_kasm_status`) with the persistent API key (which
+  already holds permission 100). The launch uses `persistent_profile_mode:
+  Enabled`, like `kasm_session`, so the session mounts the workspace profile.
+  While Kasm answers "No resources are available" (the image is still being
+  prepared right after the workspace is created), the launch is retried until
+  the timeout. Idempotent: if the user already has a
   session of that workspace, nothing is launched. A problem here (unknown
   user, session not running in time) is a warning, never a failure of the
   workspace creation. **Cost:** a running session permanently reserves the
@@ -90,6 +91,30 @@ persistent profiles are indexed by `image_id`, not by workspace, so leaving
 them behind can leak a previous image version's files into a new workspace
 that reuses the same `image_id`. Set to `false` to keep them (e.g. when
 reinstalling a workspace but keeping users' home directories).
+
+## Changing the size of a workspace
+
+Run `present` again with the new values. The role finds the workspace by image and name and updates only what differs, keeping its `image_id`, its persistent profile and the sessions of other workspaces:
+
+```bash
+ansible-playbook -i inventory pepesan.kasm.kasm_workspace \
+  -e kasm_workspace_state=present \
+  -e kasm_workspace_image=pepesan/mi-ubuntu-resolute-kasm:1.0 \
+  -e '{"kasm_workspace_name": "Example workspace"}' \
+  -e kasm_workspace_cores=6 -e kasm_workspace_memory_gb=16
+```
+
+- **Pass the size you want on every run.** The defaults are **2 cores and 4 GB** (`kasm_workspace_cores`, `kasm_workspace_memory_gb`). They apply when a variable is omitted: a `present` run without them resizes an existing workspace to 2 cores / 4 GB, whatever it had before. If you rely on another size, set the variables in your inventory or playbook.
+- Sessions already open keep the values they were created with. Close them and open a new one to apply the new size.
+- Changing `kasm_workspace_profile_path` on a workspace that already exists needs `-e kasm_workspace_update_profile_path=true`. It does not move the profile directories on disk.
+- **Category** (`kasm_workspace_category`): the configured category is **added** to the workspace's existing categories; the others are kept and nothing is removed. Removing a category is still done in the admin panel. The category is set on create and on each `present` run. Kasm 1.19 takes `categories` as a newline-separated string through the public API; a JSON list gets HTTP 500 and `default_category` is not accepted, so the role does not send them.
+- Proportion: Kasm reserves the cores and memory of each session on the host and rejects with "No Agent slots available" what does not fit. Leave about 2.3 GB of RAM and some cores for Kasm itself.
+- Recreate instead (delete and create, with the image kept):
+
+```bash
+# delete: keeps the Docker image and, with the profile, the persistent data
+-e kasm_workspace_state=absent -e kasm_workspace_delete_persistent_data=false -e kasm_workspace_delete_image=false
+```
 
 ## Example
 

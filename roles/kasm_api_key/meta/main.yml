@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: kasm_api_key
+  description: Creates or reuses the persistent Kasm API key (api_configs) that the other roles use
+  author: pepesan
+  license: GPL-3.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+    - name: Debian
+      versions:
+        - bookworm
+        - trixie
+
+dependencies: []

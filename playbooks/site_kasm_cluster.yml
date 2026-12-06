@@ -15,6 +15,8 @@
 #                                Other kasm_workspace_* variables (cores, memory...) apply to all of them.
 #   kasm_cluster_groups          list of group names; empty = "All Users". kasm_group_* variables apply to all of them.
 #   kasm_cluster_users           list of {username, group, workspaces: [names], password (optional)}
+#   kasm_cluster_enable_agents    true (default): enable the agents once registered. Kasm registers them
+#                                disabled, so they get no sessions until enabled. false: leave them disabled.
 
 - name: Preflight every cluster node before any role runs
   ansible.builtin.import_playbook: pepesan.kasm.preflight_kasm_cluster
@@ -34,20 +36,21 @@
 
 - name: Preserve pre-pulled workspace images on registered agents
   hosts: kasm_manager
+  vars:
+    kasm_db_exec: docker exec kasm_db
   tasks:
-    - name: Count agents with aggressive image pruning
-      ansible.builtin.command: >-
-        docker exec kasm_db psql -U kasmapp -d kasm -t -c
-        "SELECT count(*) FROM servers WHERE prune_images_mode IS DISTINCT FROM 'No Prune';"
-      register: kasm_cluster_prune_count
-      changed_when: false
+    - name: Create or reuse the persistent Kasm API key
+      ansible.builtin.include_role:
+        name: pepesan.kasm.kasm_api_key
+      vars:
+        kasm_api_key_db_exec: "{{ kasm_db_exec }}"
 
-    - name: Disable image pruning before pre-pull
-      ansible.builtin.command: >-
-        docker exec kasm_db psql -U kasmapp -d kasm -c
-        "UPDATE servers SET prune_images_mode = 'No Prune' WHERE prune_images_mode IS DISTINCT FROM 'No Prune';"
-      when: kasm_cluster_prune_count.stdout | trim | int > 0
-      changed_when: true
+    - name: Disable image pruning on every server before pre-pull
+      ansible.builtin.include_role:
+        name: pepesan.kasm.kasm_server
+      vars:
+        kasm_server_enable_disabled: false
+        kasm_server_prune_images_mode: "No Prune"
 
 - name: Pull the workspace images on the agents
   hosts: kasm_agents
@@ -102,6 +105,12 @@
         kasm_group_workspace_names: "{{ kasm_cluster_workspaces | default([], true) | map(attribute='name') | list }}"
         kasm_group_name: "{{ item }}"
       loop: "{{ kasm_cluster_groups | default([], true) }}"
+
+    - name: Enable the registered servers (agents register disabled)
+      ansible.builtin.include_role:
+        name: pepesan.kasm.kasm_server
+      vars:
+        kasm_server_enable_disabled: "{{ kasm_cluster_enable_agents | default(true) }}"
 
     - name: Create the users with a generated password
       ansible.builtin.include_role:

@@ -19,6 +19,13 @@
   ansible.builtin.include_role:
     name: pepesan.kasm.docker
 
+# install.sh runs curl for its health checks. Debian 13 cloud images do not
+# ship it (found on a Debian 13 agent: "curl: command not found").
+- name: Install curl (install.sh needs it for its health checks)
+  ansible.builtin.package:
+    name: curl
+    state: present
+
 - name: Create Kasm installation directory
   ansible.builtin.file:
     path: "{{ kasm_dir }}"
@@ -90,17 +97,112 @@
   changed_when: false
   when: not kasm_agent_marker_stat.stat.exists
 
-- name: Install agent with registration and verify services/check-in
-  ansible.builtin.script: agent_install.sh
+- name: Read the installer help saved above
+  ansible.builtin.slurp:
+    src: "{{ kasm_dir }}/install-help.txt"
+  register: kasm_agent_install_help
+  when: not kasm_agent_marker_stat.stat.exists
+
+- name: Use the EULA flag advertised by install.sh
+  ansible.builtin.set_fact:
+    kasm_agent_eula_flag: >-
+      {{ '-e' if (kasm_agent_install_help.content | b64decode)
+         is regex('(?m)(^|[ ,])-e([ ,]|$)|--accept-eula') else '' }}
+  when: not kasm_agent_marker_stat.stat.exists
+
+- name: Fail when install.sh does not advertise the EULA flag
+  ansible.builtin.assert:
+    that:
+      - kasm_agent_eula_flag | length > 0
+    fail_msg: >-
+      install.sh --help does not show an EULA acceptance flag; see
+      {{ kasm_dir }}/install-help.txt.
+  when: not kasm_agent_marker_stat.stat.exists
+
+- name: Check whether the agent container is already running
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - "{% raw %}{{.State.Running}}{% endraw %}"
+      - kasm_agent
+  register: kasm_agent_container_running
+  failed_when: false
+  changed_when: false
+  when: not kasm_agent_marker_stat.stat.exists
+
+# fix_and_install_kasm.sh skips everything when its marker exists. Its marker
+# only means "containers up", so a stale one must go before a real install.
+- name: Forget a previous installer state when the agent container is not running
+  ansible.builtin.file:
+    path: "{{ kasm_agent_install_state }}"
+    state: absent
+  when:
+    - not kasm_agent_marker_stat.stat.exists
+    - kasm_agent_container_running.stdout | default('') != 'true'
+
+# Installation goes through the same script as the manager and all-in-one
+# roles. Kasm may return non-zero after its Docker plugin socket startup race;
+# the script decides success by the containers that must be up.
+- name: Install the agent through fix_and_install_kasm.sh
+  ansible.builtin.script: "{{ role_path }}/../kasm/files/fix_and_install_kasm.sh"
   environment:
-    KASM_AGENT_INSTALLER: "{{ kasm_agent_install_script_path }}"
-    KASM_AGENT_HOSTNAME: "{{ kasm_agent_public_hostname }}"
-    KASM_MANAGER_HOSTNAME: "{{ kasm_manager_hostname }}"
-    KASM_MANAGER_TOKEN: "{{ kasm_manager_token }}"
-    KASM_AGENT_MARKER: "{{ kasm_agent_marker }}"
+    KASM_RELEASE_DIR: "{{ kasm_agent_install_script_path | dirname }}"
+    KASM_DOCKER: docker
+    KASM_INSTALL_ARGS: "{{ kasm_agent_install_args }}"
+    KASM_REQUIRED_SERVICES: kasm_agent kasm_proxy
+    KASM_INSTALL_MARKER: "{{ kasm_agent_install_state }}"
+    KASM_LOG_FILE: /var/log/kasm-agent-install.log
+    KASM_PASSWORDS_IN_ARGS: "false"
+  vars:
+    # The token is an argument of the installer: no_log keeps it out of Ansible
+    # output. The full installer output is in /var/log/kasm-agent-install.log
+    # (root only).
+    kasm_agent_install_args: >-
+      --role agent --public-hostname {{ kasm_agent_public_hostname }}
+      --manager-hostname {{ kasm_manager_hostname }}
+      --manager-token {{ kasm_manager_token }}
+      {{ kasm_agent_eula_flag }}
+      --ignore-dep-failures --no-swap-check
   register: kasm_agent_install_result
   changed_when: true
   no_log: true
+  # The failure is reported by the tasks below, which show the installer log
+  # with the token removed. Without this, Ansible stops here with "censored".
+  ignore_errors: true
+  when:
+    - not kasm_agent_marker_stat.stat.exists
+    - kasm_agent_container_running.stdout | default('') != 'true'
+
+# The install task hides its output (no_log) because the token is an installer
+# argument. A failure must still say what went wrong: read the installer log the
+# wrapper wrote (its output is already redacted) and show its last lines with
+# the token value replaced. The token never reaches Ansible's output.
+- name: Read the installer log after a failed agent installation
+  ansible.builtin.slurp:
+    src: /var/log/kasm-agent-install.log
+  register: kasm_agent_install_log
+  no_log: true
+  when: kasm_agent_install_result is failed
+
+- name: Report why the agent installation failed (token removed)
+  ansible.builtin.fail:
+    msg: >-
+      Kasm agent installation failed on {{ inventory_hostname }}. Last lines of
+      /var/log/kasm-agent-install.log on that host:
+      {{ (kasm_agent_install_log.content | b64decode).splitlines()[-25:]
+      | join(' / ') | replace(kasm_manager_token, '[REDACTED]') }}
+  when: kasm_agent_install_result is failed
+
+# Registration is only visible in the agent logs, so it is checked separately.
+- name: Verify the agent registered with the manager and sends heartbeats
+  ansible.builtin.script: agent_verify.sh
+  environment:
+    KASM_AGENT_MARKER: "{{ kasm_agent_marker }}"
+    KASM_MANAGER_HOSTNAME: "{{ kasm_manager_hostname }}"
+  register: kasm_agent_verify_result
+  changed_when: true
   when: not kasm_agent_marker_stat.stat.exists
 
 - name: Restrict agent TCP 443 to the manager when requested

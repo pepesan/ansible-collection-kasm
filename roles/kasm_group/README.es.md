@@ -9,18 +9,28 @@ keepalive de sesión y bastionado (portapapeles/descargas/subidas/impresión)
 grupo, repetirse con seguridad, y reportar el estado changed/unchanged real
 por ajuste.
 
-No cubierto por ningún rol de Galaxy, y tampoco existe una API pública que
-funcione para esto: el endpoint público `update_setting` rechaza cualquier
-payload probado, y estos son overrides por grupo guardados en
-`group_settings`, no los ajustes globales (cifrados). Escribe directamente
-a Postgres de Kasm.
+No cubierto por ningún rol de Galaxy. El grupo se gestiona con la API de
+Kasm: `get_groups` y `create_group` (pública), y las asignaciones de workspaces
+con `get_images_group` y `add_images_group`, y los ajustes de grupo con
+`get_settings_group`, `update_settings_group` y `add_settings_group` (la API de
+administración, las mismas que usa la UI web, que acepta la API key
+persistente). Un ajuste que el grupo aún no tiene se añade con el id del mismo
+ajuste del grupo `All Users`. Este rol no escribe en la base de datos.
 
 ## Idempotencia
 
-El valor actual de cada ajuste se lee primero; el UPSERT de un ajuste
-concreto solo se ejecuta cuando difiere del valor deseado. Una segunda
-ejecución contra un grupo ya configurado no reporta cambios — comprobado en la
-ejecución de extremo a extremo contra un servidor Kasm real.
+El grupo se busca con `get_groups` y solo se crea si falta. Una asignación de
+workspace se añade solo si `get_images_group` no la lista, porque
+`add_images_group` duplica la fila si se llama dos veces. El valor actual de
+cada ajuste se lee primero; el UPSERT de un ajuste concreto solo se ejecuta
+cuando difiere del valor deseado. Una segunda ejecución contra un grupo ya
+configurado no reporta cambios.
+
+Kasm comprueba la prioridad del grupo: un segundo grupo con la misma prioridad
+se rechaza. Con `kasm_group_priority` vacío el rol toma el siguiente valor libre
+(uno más que la prioridad más alta de los grupos personalizados, o 100 si no hay
+ninguno). Si la creación se rechaza, la ejecución se detiene con el mensaje de
+Kasm.
 
 ## Ciclo de vida del grupo: crear, nunca borrar
 
@@ -43,12 +53,14 @@ Si necesitas borrar un grupo, hazlo desde el panel de administración de Kasm.
 |---|---|---|
 | `kasm_group_name` | `All Users` | Grupo objetivo; reejecuta el rol con otro valor para configurar otro grupo |
 | `kasm_group_state` | `present` | Solo se soporta `present` (ver arriba) |
-| `kasm_group_priority` | `100` | Solo se usa al crear un grupo nuevo |
+| `kasm_group_priority` | `""` (siguiente libre) | Prioridad de un grupo nuevo. Kasm exige que sea única; vacío toma una por encima de la más alta de los grupos personalizados, o `100` si no hay ninguno |
+| `kasm_group_workspace_names` | `[]` | Nombres visibles de workspace (`images.friendly_name`) a asignar al grupo; cada uno debe existir y ser único. Lista vacía no cambia las asignaciones |
+| `kasm_url` | `https://127.0.0.1:443` | URL base de Kasm para las llamadas a la API |
+| `kasm_group_api_key_file` | `{{ kasm_dir }}/.kasm_api_key.json` | API key persistente que deja `kasm_workspace` |
 | `kasm_group_keepalive_seconds` | `3600` | Timeout de keepalive de sesión |
-| `kasm_group_keepalive_action` | `pause` | `pause` o `delete` cuando expira el keepalive |
+| `kasm_group_keepalive_action` | `pause` | `pause`, `stop` o `delete` cuando expira el keepalive. `stop` conserva el disco y libera la memoria; `pause` mantiene la sesión en memoria. con un keepalive de 60 s y sin cliente, la sesión pasó a `stopped` y el contenedor a `Exited (0)` al expirar, y no volvió sola (Kasm 1.19.0, servidor de prueba) |
 | `kasm_group_allow_clipboard_down` / `_up` / `_seamless` | `false` | Bastionado de portapapeles |
 | `kasm_group_allow_downloads` / `_uploads` / `_printing` | `false` | Bastionado de ficheros/impresión |
-| `kasm_db_exec` | `docker exec kasm docker exec kasm_db` | Prefijo de comando que llega al contenedor PostgreSQL de Kasm. El valor por defecto es la instalación todo-en-uno (rol `kasm`); para la instalación oficial en el host (manager) usa `docker exec kasm_db` |
 
 El modo de pruning de imágenes (`prune_images_mode`) es a nivel de
 servidor, no de grupo, y se queda como tarea propia en

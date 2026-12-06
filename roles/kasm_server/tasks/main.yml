@@ -1,0 +1,129 @@
+---
+# Servers (the manager's own host and each registered agent) use Kasm's API:
+# get_servers (public) to read them and update_server (admin API, the one the
+# web UI uses) to change them. update_server replaces the whole server object,
+# so each server gets one call with every change it needs (enable and prune),
+# built from the object just read. docker_images is read-only and is left out.
+
+- name: Check whether the persistent API key exists on this host
+  ansible.builtin.stat:
+    path: "{{ kasm_server_api_key_file }}"
+  register: kasm_server_api_key_stat
+
+- name: Fail with guidance if no API key is available yet
+  ansible.builtin.fail:
+    msg: >-
+      {{ kasm_server_api_key_file }} does not exist on this host. Run the
+      kasm_api_key role (or kasm_workspace, which runs it) first.
+  when: not kasm_server_api_key_stat.stat.exists
+
+- name: Read the persistent API key
+  ansible.builtin.slurp:
+    path: "{{ kasm_server_api_key_file }}"
+  register: kasm_server_api_key_content
+  no_log: true
+
+- name: Set API credential facts
+  ansible.builtin.set_fact:
+    kasm_server_api_key: "{{ (kasm_server_api_key_content.content | b64decode | from_json).api_key }}"
+    kasm_server_api_key_secret: "{{ (kasm_server_api_key_content.content | b64decode | from_json).api_key_secret }}"
+  no_log: true
+
+# A fresh install may answer before its first server exists: wait for it, so
+# a setting is never skipped silently.
+- name: List the Kasm servers (waiting until there is at least one)
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_servers"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_server_api_key }}"
+      api_key_secret: "{{ kasm_server_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_server_list
+  until: kasm_server_list.json.servers | default([]) | length > 0
+  retries: 30
+  delay: 10
+  changed_when: false
+  no_log: true
+
+- name: Start the list of servers to update
+  ansible.builtin.set_fact:
+    kasm_server_to_update: []
+
+- name: Select the servers that need a change
+  ansible.builtin.set_fact:
+    kasm_server_to_update: "{{ kasm_server_to_update + [item] }}"
+  loop: "{{ kasm_server_list.json.servers }}"
+  loop_control:
+    label: "{{ item.server_id }}"
+  when: >-
+    (kasm_server_enable_disabled | bool and not item.enabled)
+    or (kasm_server_prune_images_mode | length > 0 and item.prune_images_mode != kasm_server_prune_images_mode)
+
+- name: Update each server that needs a change
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/admin/update_server"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_server_api_key }}"
+      api_key_secret: "{{ kasm_server_api_key_secret }}"
+      target_server: >-
+        {{ item | dict2items | rejectattr('key', 'equalto', 'docker_images') | items2dict
+           | combine({'enabled': true} if (kasm_server_enable_disabled | bool and not item.enabled) else {})
+           | combine({'prune_images_mode': kasm_server_prune_images_mode} if kasm_server_prune_images_mode | length > 0 else {}) }}
+    validate_certs: false
+    status_code: 200
+  register: kasm_server_updated
+  # Kasm answers HTTP 200 with error_message on failure. The check is a separate
+  # task because no_log hides this task's output.
+  failed_when: false
+  changed_when: "'error_message' not in kasm_server_updated.json"
+  loop: "{{ kasm_server_to_update }}"
+  loop_control:
+    label: "{{ item.server_id }}"
+  no_log: true
+
+- name: Fail with Kasm's message if a server was not updated
+  ansible.builtin.fail:
+    msg: "Kasm did not update server {{ item.item.server_id }}: {{ item.json.error_message }}"
+  loop: "{{ kasm_server_updated.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.server_id }}"
+  when: item is not skipped and 'error_message' in item.json
+
+- name: List the Kasm servers again to check the result
+  ansible.builtin.uri:
+    url: "{{ kasm_url }}/api/public/get_servers"
+    method: POST
+    body_format: json
+    body:
+      api_key: "{{ kasm_server_api_key }}"
+      api_key_secret: "{{ kasm_server_api_key_secret }}"
+    validate_certs: false
+    status_code: 200
+  register: kasm_server_list_verify
+  changed_when: false
+  no_log: true
+
+- name: Fail if a server is still disabled
+  ansible.builtin.fail:
+    msg: >-
+      Servers still disabled after update_server:
+      {{ kasm_server_list_verify.json.servers | rejectattr('enabled') | map(attribute='server_id') | list | join(', ') }}
+  when:
+    - kasm_server_enable_disabled | bool
+    - kasm_server_list_verify.json.servers | rejectattr('enabled') | list | length > 0
+
+- name: Fail if a server does not have the requested image pruning mode
+  ansible.builtin.fail:
+    msg: >-
+      Servers without prune_images_mode {{ kasm_server_prune_images_mode }} after update_server:
+      {{ kasm_server_list_verify.json.servers
+         | rejectattr('prune_images_mode', 'equalto', kasm_server_prune_images_mode)
+         | map(attribute='server_id') | list | join(', ') }}
+  when:
+    - kasm_server_prune_images_mode | length > 0
+    - kasm_server_list_verify.json.servers | rejectattr('prune_images_mode', 'equalto', kasm_server_prune_images_mode) | list | length > 0

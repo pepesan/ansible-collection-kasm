@@ -21,12 +21,23 @@ Reutiliza la API key persistente de gestión por Ansible que genera
 en vez de crear una propia. Ejecuta `kasm_workspace` al menos una vez; su key
 se probó para listar, crear y borrar usuarios en Kasm 1.19.0. Si creas una key
 manualmente, concédele los permisos **Users Create**, **Users Delete** y
-**Users View**.
+**Users View**. La API key que genera `kasm_workspace` es de administrador
+(permiso 100), así que los pasos de grupo (`get_groups`, `add_user_group`)
+funcionan con ella. Con una key restringida **no se han probado** esos pasos:
+una key manual necesita más de los tres permisos anteriores para ellos, así que
+compruébala en un servidor antes de depender de `kasm_user_group_name`.
 
 ## Idempotencia
 
 Comprueba primero con `get_users`; `create_user` solo se ejecuta si no
 existe ya un usuario con ese username, `delete_user` solo si existe.
+
+Con `kasm_user_group_name`, el grupo se resuelve con `get_groups` **antes** de
+crear nada: un nombre que no coincide con ningún grupo, o con más de uno, falla
+la ejecución y no deja usuario creado. Tras crear o borrar, el rol vuelve a leer
+`get_users` y llama a `add_user_group` solo si el usuario todavía no es miembro
+(Kasm responde 400 a añadir un miembro existente o quitar uno que no lo es, así
+que el rol nunca los envía). Una lectura final comprueba la membresía.
 
 ## Variables
 
@@ -40,6 +51,7 @@ existe ya un usuario con ese username, `delete_user` solo si existe.
 | `kasm_user_locked` / `_disabled` | `false` | Flags de cuenta |
 | `kasm_url` | `https://127.0.0.1:443` | URL base de Kasm |
 | `kasm_user_api_key_file` | `{{ kasm_dir }}/.kasm_api_key.json` | De dónde leer la API key |
+| `kasm_user_group_name` | `""` | Grupo al que añadir al usuario en `present`. Debe existir y coincidir con su nombre exactamente una vez (si no, el rol falla). Vacío no cambia la membresía |
 
 ## Ejemplo
 

@@ -72,6 +72,7 @@ and effects. The workspace role groups its variables by function.
 | `kasm_session` | [Role README](../roles/kasm_session/README.md) |
 | `kasm_uninstall` | [Role README](../roles/kasm_uninstall/README.md) |
 | `kasm_user` | [Role README](../roles/kasm_user/README.md) |
+| `kasm_server` | [Role README](../roles/kasm_server/README.md) |
 | `kasm_workspace` | [Role README](../roles/kasm_workspace/README.md) |
 | `linux_user` | [Role README](../roles/linux_user/README.md) |
 | `student` | [Role README](../roles/student/README.md) |
@@ -106,7 +107,7 @@ Frequently used variables:
 | `kasm_swap_file_size_mb` | `4096` | `kasm` | Swap file size |
 | `student_name` | `student` | `student` | Name of the Linux user |
 | `kasm_group_keepalive_seconds` | `3600` | `kasm_group` | Seconds before an idle session is paused or deleted |
-| `kasm_group_keepalive_action` | `pause` | `kasm_group` | `pause` or `delete` |
+| `kasm_group_keepalive_action` | `pause` | `kasm_group` | `pause`, `stop` or `delete` |
 
 Without TLS (for a local test): add `-e kasm_letsencrypt_enabled=false`.
 
@@ -155,7 +156,7 @@ Images that run Docker inside the session (DinD) need `-e kasm_workspace_privile
 |---|---|---|
 | `kasm_workspace_image` | the default image (when creating) | Docker image of the workspace |
 | `kasm_workspace_name` | `Core Ubuntu Resolute` with the default image, required otherwise | Name shown in Kasm |
-| `kasm_workspace_cores` / `kasm_workspace_memory_gb` | `4` / `8` | Resources per session |
+| `kasm_workspace_cores` / `kasm_workspace_memory_gb` | `2` / `4` | Resources per session. Applied on every `present` run: an existing workspace is resized to them if they are not passed |
 | `kasm_workspace_privileged` | `false` | Needed for Docker inside the session |
 | `kasm_workspace_state` | `present` | `present` or `absent` |
 

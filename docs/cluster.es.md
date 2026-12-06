@@ -59,6 +59,7 @@ El FQDN de un agente es `<node_name>.<kasm_base_domain>` (o el nombre del invent
 | `kasm_cluster_agents_serial` | `100%` | Agentes instalados por tanda (todos a la vez por defecto). El manager siempre va primero. |
 | `kasm_cluster_workspaces` | `[]` | Lista de `{name, image}`. Vacía: el workspace por defecto de `kasm_workspace`. El resto de variables `kasm_workspace_*` valen para todos. |
 | `kasm_cluster_groups` | `[]` | Lista de nombres de grupo. Vacía: `All Users`. Las variables `kasm_group_*` valen para todos. |
+| `kasm_cluster_enable_agents` | `true` | Habilita los agentes una vez registrados (`kasm_server`). Kasm los registra deshabilitados, así que no reciben sesiones hasta habilitarlos. `false` los deja deshabilitados |
 | `kasm_cluster_users` | `[]` | Lista de `{username, group, workspaces: [nombres], password}`; `password` es opcional (si no, se genera). `group` y `workspaces` solo se reflejan en el CSV. |
 | `kasm_credentials_dir` | ver abajo | Directorio `.credentials/` del nodo de control. |
 | `kasm_credentials_csv_dir` | el directorio actual | Directorio de los CSV en el nodo de control. |
@@ -84,7 +85,7 @@ kasm_cluster_users:
 2. Manager: `docker` + `kasm_manager`. Genera el token de registro de los agentes.
 3. Agentes: `docker` + `kasm_agent`, por tandas de `kasm_cluster_agents_serial`.
 4. Imágenes de los workspaces descargadas en cada agente con `kasm_docker_image` en modo host (`kasm_docker_image_exec: docker`).
-5. En el manager: `kasm_workspace`, `kasm_group` y `kasm_user` (acceso a la base de datos con `docker exec kasm_db`).
+5. En el manager: `kasm_workspace`, `kasm_group`, `kasm_server` (habilita los agentes) y `kasm_user` (acceso a la base de datos con `docker exec kasm_db`).
 6. Los dos ficheros CSV.
 
 ```bash
@@ -123,7 +124,7 @@ Los secretos solo viajan en variables de entorno (`KASM_CSV_<COLUMNA>`), nunca e
 ## Desinstalar
 
 [`kasm_uninstall`](../roles/kasm_uninstall/README.es.md) acepta `kasm_uninstall_layout: agent` o `manager`. Desinstale
-primero los agentes y el manager al final; Docker y `/etc/letsencrypt` se conservan. El playbook `kasm_uninstall` del
+primero los agentes y el manager al final; Docker y `/etc/letsencrypt` se conservan. Se retiran también los restos del host de la instalación oficial (unidades `kasm.service`, `kasm-network-plugin.service`, `kasm-db-firewall.service`, las reglas de firewall del 5432, los plugins Docker de Kasm y `/var/log/kasm-*`). El playbook `kasm_uninstall` del
 paquete apunta al grupo `kasm`, así que use su propio play:
 
 ```yaml

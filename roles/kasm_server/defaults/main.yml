@@ -1,0 +1,14 @@
+---
+kasm_dir: /opt/kasm
+kasm_url: "https://127.0.0.1:443"
+# Reuses the persistent API key, created by the kasm_api_key role (kasm_workspace
+# runs it too).
+kasm_server_api_key_file: "{{ kasm_dir }}/.kasm_api_key.json"
+# true: enable every registered server whose "enabled" flag is off. Kasm
+# registers agents with it off, so they never receive sessions until enabled.
+# false: leave the flags as they are (to keep a server disabled on purpose).
+kasm_server_enable_disabled: true
+# Image pruning mode for every server ("No Prune" keeps the images pulled
+# ahead, for example workspace images). Empty leaves it as it is. Kasm
+# registers agents with "Aggressive", which deletes unused images.
+kasm_server_prune_images_mode: ""

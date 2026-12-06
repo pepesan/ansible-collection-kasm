@@ -60,6 +60,7 @@ The agent FQDN is `<node_name>.<kasm_base_domain>` (or the inventory name if it 
 | `kasm_cluster_agents_serial` | `100%` | Agents installed per batch (all at once by default). The manager is always done first. |
 | `kasm_cluster_workspaces` | `[]` | List of `{name, image}`. Empty: the default workspace of `kasm_workspace`. Other `kasm_workspace_*` variables apply to all. |
 | `kasm_cluster_groups` | `[]` | List of group names. Empty: `All Users`. `kasm_group_*` variables apply to all. |
+| `kasm_cluster_enable_agents` | `true` | Enables the agents once registered (`kasm_server`). Kasm registers them disabled, so they get no sessions until enabled. `false` leaves them disabled |
 | `kasm_cluster_users` | `[]` | List of `{username, group, workspaces: [names], password}`; `password` is optional (otherwise generated). `group` grants membership in an existing group; `workspaces` are reported in the CSV. Every workspace in `kasm_cluster_workspaces` is granted to each group in `kasm_cluster_groups`. |
 | `kasm_credentials_dir` | see below | Control-node directory with `.credentials/`. |
 | `kasm_credentials_csv_dir` | the current directory | Control-node directory of the CSV files. |
@@ -125,7 +126,7 @@ Secrets only travel in environment variables (`KASM_CSV_<COLUMN>`), never on the
 ## Uninstall
 
 [`kasm_uninstall`](../roles/kasm_uninstall/README.md) takes `kasm_uninstall_layout: agent` or `manager`. Uninstall the
-agents first and the manager last; Docker and `/etc/letsencrypt` are kept. The packaged `kasm_uninstall` playbook targets
+agents first and the manager last; Docker and `/etc/letsencrypt` are kept. Host leftovers of the official install (units `kasm.service`, `kasm-network-plugin.service`, `kasm-db-firewall.service`, the 5432 firewall rules, the Kasm Docker plugins and `/var/log/kasm-*`) are removed. The packaged `kasm_uninstall` playbook targets
 the `kasm` group, so use your own play:
 
 ```yaml

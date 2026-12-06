@@ -1,4 +1,13 @@
 ---
+# The persistent API key (the only SQL left on the API path) is created or
+# checked here, before anything that uses it.
+- name: Create or reuse the persistent Kasm API key
+  ansible.builtin.include_role:
+    name: pepesan.kasm.kasm_api_key
+  vars:
+    kasm_api_key_dir: "{{ kasm_dir }}"
+    kasm_api_key_db_exec: "{{ kasm_db_exec }}"
+
 - name: Create a Kasm workspace
   when: kasm_workspace_state == "present"
   block:
@@ -22,7 +31,6 @@
       ansible.builtin.command: bash {{ kasm_dir }}/create_workspace.sh
       environment:
         KASM_DIR: "{{ kasm_dir }}"
-        KASM_DB_EXEC: "{{ kasm_db_exec }}"
         KASM_IMAGE: "{{ kasm_workspace_image }}"
         KASM_WORKSPACE_NAME: "{{ kasm_workspace_name }}"
         KASM_WORKSPACE_DESC: "{{ kasm_workspace_desc }}"
@@ -34,6 +42,7 @@
         KASM_CATEGORY: "{{ kasm_workspace_category }}"
         KASM_ENABLED: "{{ kasm_workspace_enabled | lower }}"
         KASM_PERSISTENT_PROFILE_PATH: "{{ kasm_workspace_profile_path }}"
+        KASM_UPDATE_PROFILE_PATH: "{{ kasm_workspace_update_profile_path | lower }}"
         KASM_STAGING_ENABLED: "{{ kasm_workspace_group_staging_enabled | lower }}"
         KASM_STAGING_NUM_SESSIONS: "{{ kasm_workspace_group_staging_num_sessions }}"
         KASM_STAGING_EXPIRATION_HOURS: "{{ kasm_workspace_group_staging_expiration_hours }}"
@@ -42,10 +51,12 @@
         KASM_AUTOSTART_USER: "{{ kasm_workspace_autostart_user }}"
         KASM_AUTOSTART_TIMEOUT_SECONDS: "{{ kasm_workspace_autostart_timeout_seconds }}"
       register: kasm_workspace_create_output
-      # A reused workspace prints "already configured", but the autostart
+      # A reused workspace prints "already configured" when nothing differs;
+      # "updated:" means its fields were converged in place. The autostart
       # session may still have been launched on this run.
       changed_when: >-
         'already configured' not in kasm_workspace_create_output.stdout
+        or ' updated: ' in kasm_workspace_create_output.stdout
         or 'Autostart session started' in kasm_workspace_create_output.stdout
       failed_when: kasm_workspace_create_output.rc != 0
 
@@ -112,10 +123,10 @@
       environment:
         KASM_IMAGE: "{{ kasm_workspace_image }}"
         KASM_WORKSPACE_NAME: "{{ kasm_workspace_name | default('') }}"
-        KASM_DB_EXEC: "{{ kasm_db_exec }}"
         KASM_DIND_CLEANUP: "{{ kasm_workspace_dind_cleanup | lower }}"
         KASM_CLEAN_ALL: "{{ kasm_workspace_clean_all | lower }}"
         KASM_DELETE_PERSISTENT_DATA: "{{ kasm_workspace_delete_persistent_data | lower }}"
+        KASM_DELETE_IMAGE: "{{ kasm_workspace_delete_image | lower }}"
       register: kasm_workspace_delete_output
       changed_when: "\"removed from Kasm's catalog\" in kasm_workspace_delete_output.stdout"
 

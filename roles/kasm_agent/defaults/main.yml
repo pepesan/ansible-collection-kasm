@@ -22,3 +22,6 @@ kasm_agent_install_url: >-
 kasm_agent_install_archive: >-
   {{ kasm_dir }}/kasm_release_{{ kasm_version }}.tar.gz
 kasm_agent_marker: /opt/kasm/.pepesan_install_complete_agent
+# Marker of fix_and_install_kasm.sh (containers up). Separate from kasm_agent_marker,
+# which is written only after registration is verified.
+kasm_agent_install_state: /opt/kasm/.pepesan_installer_state_agent

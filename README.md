@@ -24,6 +24,7 @@ clean uninstall. Every step is idempotent: running it again changes nothing.
 | [`kasm_group`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_group/README.md) | Session policy and hardening of a Kasm group (keepalive, clipboard, downloads...) |
 | [`kasm_docker_image`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_docker_image/README.md) | Pulls or removes an image inside Kasm's Docker |
 | [`kasm_workspace`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_workspace/README.md) | Registers or deletes a workspace (default image: a small Ubuntu 26.04 desktop) |
+| [`kasm_server`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_server/README.md) | Enables the registered Kasm servers (agents register disabled) through the API
 | [`kasm_user`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_user/README.md) | Creates or deletes a Kasm user through the public API |
 | [`kasm_session`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_session/README.md) | Starts or destroys a user's session of a workspace |
 | [`kasm_uninstall`](https://github.com/pepesan/ansible-collection-kasm/blob/main/roles/kasm_uninstall/README.md) | Removes Kasm for a clean reinstall |
@@ -263,8 +264,11 @@ Limits to know before teaching with it:
   second session with "A persistent profile is currently in use". Use a workspace per
   edition (for example "Course A" and "Course B") when a user needs two at once.
 - **Running programs do not survive a restart of the Kasm server.** The profile keeps
-  the files. The session itself is recovered only by the boot unit of `kasm_session`
-  (`kasm_session_recover_on_boot`), which is not verified yet on the all-in-one layout.
+  the files. With `kasm_session_recover_on_boot` enabled, the boot unit of `kasm_session`
+  starts the same session container again, so open programs are not restored. Verified on
+  the all-in-one layout (Kasm 1.19.0): after rebooting the server the same session came
+  back and the profile files were intact. Without the unit, a restart of the `kasm`
+  container leaves the session row as `running` with no container behind it.
 - **The profile directory lives on the host where the session runs.** On a cluster the
   path must exist on every agent. Deleting the workspace with
   `kasm_workspace_delete_persistent_data=true` (the default) deletes the profile data.

@@ -122,20 +122,22 @@
 
 # Session timeouts and hardening (per group) are configured by the separate
 # kasm_group role, run after this one — see that role's README.
-# Image pruning mode is server-wide (not per group), so it stays here.
-- name: Read current image-pruning mode
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -t -c
-    "SELECT prune_images_mode FROM servers LIMIT 1;"
-  register: kasm_prune_mode_current
-  changed_when: false
+# Image pruning mode is server-wide (not per group), so it stays here. The
+# persistent API key is created first (on the first install it does not exist
+# yet); then the mode is set through the API.
+- name: Create or reuse the persistent Kasm API key
+  ansible.builtin.include_role:
+    name: pepesan.kasm.kasm_api_key
+  vars:
+    kasm_api_key_dir: "{{ kasm_dir }}"
+    kasm_api_key_db_exec: "{{ kasm_db_exec }}"
 
 - name: Disable aggressive image pruning (keeps custom images available)
-  ansible.builtin.command: >
-    {{ kasm_db_exec }} psql -U kasmapp -d kasm -c
-    "UPDATE servers SET prune_images_mode = 'No Prune';"
-  when: kasm_prune_mode_current.stdout | trim != "No Prune"
-  changed_when: true
+  ansible.builtin.include_role:
+    name: pepesan.kasm.kasm_server
+  vars:
+    kasm_server_enable_disabled: false
+    kasm_server_prune_images_mode: "No Prune"
 
 - name: Install the print-block nginx snippet for kasm_proxy
   ansible.builtin.copy:
