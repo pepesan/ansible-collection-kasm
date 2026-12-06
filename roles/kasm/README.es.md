@@ -117,7 +117,7 @@ que este rol se comporta exactamente igual que antes:
 |---|---|---|
 | `KASM_RELEASE_DIR` | `/kasm_release` | Directorio del release descomprimido (`install.sh`, `profiles/`). |
 | `KASM_INSTALL_ARGS` | `--install-profile noninteractive` | Argumentos de `install.sh` (se añaden las contraseñas de admin/user). |
-| `KASM_PASSWORDS_IN_ARGS` | `true` | `false` en los roles que no siembran la BD (app). |
+| `KASM_PASSWORDS_IN_ARGS` | `true` | `false` en los roles que no siembran la BD (app, agent). Con `false`, `KASM_ADMIN_PASSWORD` y `KASM_USER_PASSWORD` no son obligatorias. |
 | `KASM_REQUIRED_SERVICES` | `kasm_db kasm_api kasm_manager` | Contenedores que deben estar en marcha para dar la instalación por buena. |
 | `KASM_INSTALL_MARKER` | `/opt/kasm_install_complete` | Marcador escrito solo tras el éxito. |
 | `KASM_DOCKER` | `docker` | Prefijo del comando para ejecutar Docker (puede ser de varias palabras). |
