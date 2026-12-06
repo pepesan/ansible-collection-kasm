@@ -31,8 +31,12 @@ kasm_workspace_image: "{{ kasm_workspace_default_image if kasm_workspace_state =
 # own name.
 kasm_workspace_name: "{{ 'Core Ubuntu Resolute' if kasm_workspace_image == kasm_workspace_default_image else '' }}"
 kasm_workspace_desc: "{{ kasm_workspace_name }}"
-kasm_workspace_cores: 4
-kasm_workspace_memory_gb: 8
+# Size of the workspace (per session): 2 cores and 4 GB by default. Every
+# `present` run applies it, so an existing workspace is resized to these values
+# when the variables are not passed. See the role README, "Changing the size of
+# a workspace".
+kasm_workspace_cores: 2
+kasm_workspace_memory_gb: 4
 kasm_workspace_privileged: false
 kasm_workspace_gpu_count: 0
 kasm_workspace_session_time_limit: ""

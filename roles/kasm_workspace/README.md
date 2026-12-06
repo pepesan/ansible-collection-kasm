@@ -103,7 +103,7 @@ ansible-playbook -i inventory pepesan.kasm.kasm_workspace \
   -e kasm_workspace_cores=6 -e kasm_workspace_memory_gb=16
 ```
 
-- **Pass the size you want on every run.** The defaults (4 cores, 8 GB) apply when a variable is omitted, so a run without them resizes the workspace to them.
+- **Pass the size you want on every run.** The defaults are **2 cores and 4 GB** (`kasm_workspace_cores`, `kasm_workspace_memory_gb`). They apply when a variable is omitted: a `present` run without them resizes an existing workspace to 2 cores / 4 GB, whatever it had before. If you rely on another size, set the variables in your inventory or playbook.
 - Sessions already open keep the values they were created with. Close them and open a new one to apply the new size.
 - Changing `kasm_workspace_profile_path` on a workspace that already exists needs `-e kasm_workspace_update_profile_path=true`. It does not move the profile directories on disk.
 - The category is not converged on an existing workspace; set it in the admin panel.

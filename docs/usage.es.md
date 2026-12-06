@@ -161,7 +161,7 @@ Las imágenes que ejecutan Docker dentro de la sesión (DinD) necesitan `-e kasm
 |---|---|---|
 | `kasm_workspace_image` | la imagen por defecto (al crear) | Imagen Docker del workspace |
 | `kasm_workspace_name` | `Core Ubuntu Resolute` con la imagen por defecto, obligatoria en otro caso | Nombre que muestra Kasm |
-| `kasm_workspace_cores` / `kasm_workspace_memory_gb` | `4` / `8` | Recursos por sesión |
+| `kasm_workspace_cores` / `kasm_workspace_memory_gb` | `2` / `4` | Recursos por sesión. Se aplican en cada `present`: un workspace existente se redimensiona a ellos si no se pasan |
 | `kasm_workspace_privileged` | `false` | Necesario para Docker dentro de la sesión |
 | `kasm_workspace_state` | `present` | `present` o `absent` |
 
