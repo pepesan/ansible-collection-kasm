@@ -41,7 +41,7 @@ Variables are grouped by what they configure, not just alphabetically:
   `_expiration_hours`, `_zone_name`. Staging lives at the zone level in
   Kasm, not per workspace, which is why these are their own family instead
   of flat alongside the workspace-core variables. Requires the target zone
-  to already have a fixed `proxy_hostname` configured (not `$request_host$`)
+  to already have a fixed `proxy_hostname` **and** `allow_origin_domain` (neither may be `$request_host$`; Kasm rejects staging otherwise, and `upstream_auth_address` must not be `$request_host$` either)
   — if not, the script skips staging with a warning instead of failing the
   whole workspace creation.
 - **`_autostart`** — launches one session of the workspace for a Kasm user
