@@ -18,11 +18,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Converging an existing workspace whose `kasm_workspace_profile_path` differs does not change the profile unless `kasm_workspace_update_profile_path=true`.
 
 ### Known limits
-- The category of an existing workspace is not converged (`update_image` rejects `categories` with HTTP 500 on Kasm 1.19.0); a warning is printed.
 - Sessions already open keep the values they were created with; close and reopen the session to apply them.
 
 ### Fixed
 - Re-running `kasm_workspace` on an existing workspace no longer silently ignores a different size; the change is reported in the output.
+- `kasm_workspace_category` failed with HTTP 500 both on create and on converge: Kasm 1.19 takes `categories` as a newline-separated string, not a JSON list, and rejects `default_category`. Now the configured category is added to the workspace's categories (existing ones are kept) on create and on `present`.
 
 ## [0.2.3] - 2026-11-16
 

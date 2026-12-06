@@ -102,7 +102,7 @@ ansible-playbook -i inventory pepesan.kasm.kasm_workspace \
 - **Pass the size you want on every run.** The defaults are **2 cores and 4 GB** (`kasm_workspace_cores`, `kasm_workspace_memory_gb`). They apply when a variable is omitted: a `present` run without them resizes an existing workspace to 2 cores / 4 GB, whatever it had before. If you rely on another size, set the variables in your inventory or playbook.
 - Sessions already open keep the values they were created with. Close them and open a new one to apply the new size.
 - Changing `kasm_workspace_profile_path` on a workspace that already exists needs `-e kasm_workspace_update_profile_path=true`. It does not move the profile directories on disk.
-- The category is not converged on an existing workspace; set it in the admin panel.
+- **Category** (`kasm_workspace_category`): the configured category is **added** to the workspace's existing categories; the others are kept and nothing is removed. Removing a category is still done in the admin panel. The category is set on create and on each `present` run. Kasm 1.19 takes `categories` as a newline-separated string through the public API; a JSON list gets HTTP 500 and `default_category` is not accepted, so the role does not send them.
 - Proportion: Kasm reserves the cores and memory of each session on the host and rejects with "No Agent slots available" what does not fit. Leave about 2.3 GB of RAM and some cores for Kasm itself.
 - Recreate instead (delete and create, with the image kept):
 

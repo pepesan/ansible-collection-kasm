@@ -89,6 +89,29 @@ Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `f
 | Zone with `proxy_hostname` and `allow_origin_domain` fixed: staging pre-warms 1 session, a standby row appears (`is_standby=true`, `user_id` empty) | Passed |
 | Delete the workspace while that standby row is open: closed with `destroy_kasm` by `kasm_id` alone, workspace and staging config removed | Passed |
 
+## Category through the public API (`kasm_workspace`)
+
+Checked on 2026-12-06 on the disposable test VM (Kasm 1.19.0, no-TLS), branch `fix/kasm-workspace-category`.
+
+Probe results on Kasm 1.19.0 (`update_image`):
+
+| Payload | Result |
+|---|---|
+| `categories` as a JSON list (`["Name"]`), with or without `default_category` | HTTP 500 |
+| `default_category` in any payload | HTTP 500 (create and update) |
+| `categories` as a newline-separated string (`"Name"`, `"A\nB"`) | Accepted, stored as a list |
+| `categories` empty string | Accepted, cleared |
+
+Kasm's server log: `AttributeError: 'list' object has no attribute 'split'` (`parse_multiline_input`) and `TypeError: create_update_image() got an unexpected keyword argument 'default_category'`.
+
+| Case | Result |
+|---|---|
+| Converge an existing workspace with a category: category added, `image_id` kept | Passed |
+| Repeat the same `present`: `already configured`, no change | Passed |
+| Second category on the same workspace: the first one is kept | Passed |
+| Create a new workspace with a category | Passed |
+| Delete both workspaces | Passed |
+
 ## Automated checks
 
 CI and the release workflow run:

@@ -244,9 +244,13 @@ if env["SESSION_TIME_LIMIT"]:
     want("session_time_limit", int(env["SESSION_TIME_LIMIT"]), cur.get("session_time_limit"))
 
 if env["CATEGORY"] and env["CATEGORY"] not in (cur.get("categories") or []):
-    # update_image rejects "categories" (HTTP 500 on Kasm 1.19.0): not converged.
-    warn("category '%s' is not converged on an existing workspace (Kasm's update_image "
-         "rejects it). Set it in the admin panel." % env["CATEGORY"])
+    # Kasm 1.19 takes "categories" as a newline-separated string (a JSON list
+    # makes the server answer HTTP 500). Keep the categories already assigned
+    # and add the configured one.
+    current_categories = cur.get("categories") or []
+    wanted = current_categories + [env["CATEGORY"]]
+    target["categories"] = "\n".join(wanted)
+    changes.append("categories %s -> %s" % (", ".join(current_categories) or "-", ", ".join(wanted)))
 
 # update_image does not keep persistent_profile_path when it is not sent (a
 # partial update sets it to null), so it is always sent: the new value only
@@ -537,8 +541,9 @@ if session_time_limit:
 
 category = os.environ.get("CATEGORY", "").strip()
 if category:
-    payload["target_image"]["categories"] = [category]
-    payload["target_image"]["default_category"] = category
+    # A newline-separated string, not a list (see converge_workspace). Kasm 1.19
+    # rejects "default_category" on create too, so it is not sent.
+    payload["target_image"]["categories"] = category
 
 print(json.dumps(payload))
 PYEOF
