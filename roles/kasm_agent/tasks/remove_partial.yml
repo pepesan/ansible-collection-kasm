@@ -1,0 +1,52 @@
+---
+# Removes what a failed agent installation left on the host, so a later run
+# starts from a clean state. Included when the installer fails or when the agent
+# does not register (for example with a wrong kasm_manager_token). Every step
+# tolerates a missing part.
+
+- name: Check whether the official Kasm stop script exists
+  ansible.builtin.stat:
+    path: "{{ kasm_dir }}/current/bin/stop"
+  register: kasm_agent_stop_script
+
+- name: Stop the partial agent with the official script
+  ansible.builtin.command: "{{ kasm_dir }}/current/bin/stop"
+  changed_when: true
+  failed_when: false
+  when: kasm_agent_stop_script.stat.exists
+
+# Kasm's host unit would start the agent again with the same bad token on reboot.
+- name: Stop and disable kasm.service
+  ansible.builtin.systemd_service:
+    name: kasm.service
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove the Kasm containers left by the failed installation
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    docker ps -aq --filter name=kasm_ | xargs -r docker rm -f
+  args:
+    executable: /bin/bash
+  changed_when: true
+  failed_when: false
+
+- name: Remove the Kasm Docker networks left by the failed installation
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    docker network ls -q --filter name=kasm_ | xargs -r docker network rm
+  args:
+    executable: /bin/bash
+  changed_when: true
+  failed_when: false
+
+- name: Remove the Kasm installation directory left by the failed installation
+  ansible.builtin.file:
+    path: "{{ kasm_dir }}"
+    state: absent
+
+- name: Forget the installer state
+  ansible.builtin.file:
+    path: "{{ kasm_agent_install_state }}"
+    state: absent
