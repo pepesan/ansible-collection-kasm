@@ -55,7 +55,7 @@ kasm_workspace_update_profile_path: false
 # "group" family: zone/group-level settings this workspace participates in.
 # Session Staging pre-warms containers ahead of time; it is configured at
 # the zone level, not per workspace alone, and requires the zone to have a
-# fixed proxy_hostname (see role README).
+# fixed proxy_hostname and allow_origin_domain (see role README).
 kasm_workspace_group_staging_enabled: false
 kasm_workspace_group_staging_num_sessions: 1
 kasm_workspace_group_staging_expiration_hours: 24
