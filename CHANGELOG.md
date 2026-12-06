@@ -10,6 +10,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [0.3.0] - 2026-12-06
 
+### Fixed
+- `kasm_agent_restrict_443_to_manager` now works. The old version looked for the firewall tools with the `command` module (which cannot find shell builtins, so it reported no firewall) and put its rules in `INPUT`, which does not see the traffic Docker publishes. It now drops inbound 443 from anything but the manager with a rule in `DOCKER-USER`, reapplied by `kasm-agent-443.service` when Docker starts. UFW and firewalld are no longer used.
+
 ### Added
 - New role `kasm_api_key`: creates the persistent Kasm API key once, or reuses it, and checks that it answers. It regenerates the key only when Kasm rejects it with HTTP 401 (the key no longer exists, for example after a reinstall that kept `kasm_dir`); any other status fails the run. `kasm_workspace` runs it first, and the install (`kasm`) and the cluster playbook run it before anything else uses the API.
 - `kasm_server` sets the image pruning mode of every server through the API (`kasm_server_prune_images_mode`, empty by default). `kasm` and the cluster playbook use it to keep the images pulled ahead (`No Prune`); the SQL `UPDATE servers` is gone.
