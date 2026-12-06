@@ -19,6 +19,13 @@
   ansible.builtin.include_role:
     name: pepesan.kasm.docker
 
+# install.sh runs curl for its health checks. Debian 13 cloud images do not
+# ship it (found on a Debian 13 agent: "curl: command not found").
+- name: Install curl (install.sh needs it for its health checks)
+  ansible.builtin.package:
+    name: curl
+    state: present
+
 - name: Create Kasm installation directory
   ansible.builtin.file:
     path: "{{ kasm_dir }}"
