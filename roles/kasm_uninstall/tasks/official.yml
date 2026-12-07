@@ -267,6 +267,13 @@
   loop: "{{ kasm_uninstall_host_units }}"
   register: kasm_uninstall_unit_files
 
+# Link that makes Docker start kasm.service again (kasm_agent). Removed with the unit.
+- name: Remove the Docker wants link to kasm.service
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants/kasm.service
+    state: absent
+  register: kasm_uninstall_wants_link
+
 - name: Remove the database port helper
   ansible.builtin.file:
     path: "{{ kasm_uninstall_db_port_helper }}"
@@ -277,7 +284,7 @@
   ansible.builtin.command:
     argv: [systemctl, daemon-reload]
   changed_when: false
-  when: kasm_uninstall_unit_files.changed or kasm_uninstall_helper_file.changed
+  when: kasm_uninstall_unit_files.changed or kasm_uninstall_helper_file.changed or kasm_uninstall_wants_link.changed
 
 # Rules installed by kasm_manager to close PostgreSQL (5432) on the public
 # interface. Only rules with that exact match are removed; the script adds them

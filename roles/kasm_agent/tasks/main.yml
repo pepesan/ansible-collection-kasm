@@ -15,6 +15,37 @@
       on the control node.
   no_log: true
 
+- name: Check whether this agent is already installed
+  ansible.builtin.stat:
+    path: "{{ kasm_agent_marker }}"
+  register: kasm_agent_marker_stat
+
+# With the manager unreachable, install.sh retries its health check for about
+# nine minutes before failing. Checking the port first fails in seconds, and
+# nothing has been installed yet.
+# Runs on the agent itself (wait_for may be evaluated from the control node).
+- name: Check that the manager answers on TCP 443 from the agent
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "10"
+      - bash
+      - -c
+      - exec 3<>/dev/tcp/$1/443
+      - bash
+      - "{{ kasm_manager_hostname }}"
+  register: kasm_agent_manager_port
+  changed_when: false
+  failed_when: false
+  when: not kasm_agent_marker_stat.stat.exists
+
+- name: Stop when the manager does not answer on TCP 443
+  ansible.builtin.fail:
+    msg: >-
+      {{ kasm_manager_hostname }} does not answer on TCP 443 from
+      {{ inventory_hostname }}. Check DNS and the firewalls. Nothing was installed.
+  when: kasm_agent_manager_port.rc | default(0) != 0
+
 - name: Install Docker Engine and Kasm host prerequisites
   ansible.builtin.include_role:
     name: pepesan.kasm.docker
@@ -31,11 +62,6 @@
     path: "{{ kasm_dir }}"
     state: directory
     mode: "0755"
-
-- name: Check whether this agent is already installed
-  ansible.builtin.stat:
-    path: "{{ kasm_agent_marker }}"
-  register: kasm_agent_marker_stat
 
 - name: Download Kasm release archive
   ansible.builtin.get_url:
@@ -186,6 +212,10 @@
   no_log: true
   when: kasm_agent_install_result is failed
 
+- name: Remove the half-installed agent after a failed installation
+  ansible.builtin.include_tasks: remove_partial.yml
+  when: kasm_agent_install_result is failed
+
 - name: Report why the agent installation failed (token removed)
   ansible.builtin.fail:
     msg: >-
@@ -193,9 +223,14 @@
       /var/log/kasm-agent-install.log on that host:
       {{ (kasm_agent_install_log.content | b64decode).splitlines()[-25:]
       | join(' / ') | replace(kasm_manager_token, '[REDACTED]') }}
+      The partial installation was removed; run the role again once the
+      problem is fixed.
   when: kasm_agent_install_result is failed
 
 # Registration is only visible in the agent logs, so it is checked separately.
+# A wrong token leaves the containers running and the heartbeats rejected (401),
+# so the failure must remove the partial install: otherwise the next run finds
+# the containers up, skips the installer, and never registers.
 - name: Verify the agent registered with the manager and sends heartbeats
   ansible.builtin.script: agent_verify.sh
   environment:
@@ -203,7 +238,43 @@
     KASM_MANAGER_HOSTNAME: "{{ kasm_manager_hostname }}"
   register: kasm_agent_verify_result
   changed_when: true
+  failed_when: false
   when: not kasm_agent_marker_stat.stat.exists
+
+- name: Remove the half-installed agent after a failed registration check
+  ansible.builtin.include_tasks: remove_partial.yml
+  when:
+    - not kasm_agent_marker_stat.stat.exists
+    - kasm_agent_verify_result.rc | default(0) != 0
+
+- name: Fail when the agent did not register with the manager
+  ansible.builtin.fail:
+    msg: >-
+      Kasm agent on {{ inventory_hostname }} did not register with
+      {{ kasm_manager_hostname }}: {{ kasm_agent_verify_result.stderr | default('') }}
+      The partial installation was removed; check kasm_manager_token and run the
+      role again.
+  when:
+    - not kasm_agent_marker_stat.stat.exists
+    - kasm_agent_verify_result.rc | default(0) != 0
+# kasm.service is Requires=docker.service: stopping Docker stops it, and nothing
+# starts it again when Docker comes back, so the agent stays down (and its
+# heartbeats stale) until someone runs systemctl start by hand. A Wants link from
+# docker.service makes Docker start it again, as kasm-agent-443.service does.
+- name: Ensure the Docker wants directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants
+    state: directory
+    mode: "0755"
+
+- name: Start kasm.service when Docker starts
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants/kasm.service
+    src: /etc/systemd/system/kasm.service
+    state: link
+  register: kasm_agent_docker_wants
+  notify: Reload systemd
+
 
 - name: Restrict agent TCP 443 to the manager when requested
   ansible.builtin.include_tasks: firewall.yml
