@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 ### Fixed
 - `kasm_manager`: `kasm.service` starts again when Docker starts, as `kasm_agent` already does. Before, stopping Docker stopped the manager and nothing started it afterwards. A `Wants` link from `docker.service` fixes it; `kasm_uninstall` removes the link.
 - `kasm_agent`: a registration failed with a wrong `kasm_manager_token` no longer leaves the agent half installed. The containers the failed install started are removed, along with `kasm.service` and the install directory, and the run fails. Before, the next run found the containers up, skipped the installer and kept failing with 401 for good. Run the role again with the right token.
