@@ -189,6 +189,22 @@ Not run in this cycle: the all-in-one node with TLS, and the Contabo node.
 
 Known limits are listed in the 0.3.0 entry of the [CHANGELOG](CHANGELOG.md).
 
+## Release 0.3.1 test run: Docker restart and agent uninstall (2026-12-07)
+
+Run on disposable LXD VMs (Kasm 1.19.0, no-TLS, Ubuntu 24.04) with the `release/0.3.1` code: one manager and one agent. Real server addresses and credentials are excluded.
+
+| Case | Result |
+|---|---|
+| Manager: stop and start Docker without the `docker.service` Wants link | `kasm.service` stays inactive (expected failure of the baseline) |
+| Manager: stop and start Docker with the link | `kasm.service` active, containers up |
+| Agent: stop and start Docker without the link | `kasm.service` stays inactive (expected failure of the baseline) |
+| Agent: stop and start Docker with the link | `kasm.service` active, `kasm_agent` running |
+| Agent: second pass of the role on an installed agent (marker present) | `changed=0` |
+| Agent uninstall: the row is gone from the manager's `servers` table | Passed |
+| `uninstall_kasm_and_docker.yml` on an agent with the rclone plugin enabled | Passed with the fixed playbook; the previous version was not run against the plugin |
+
+Not run in this cycle: `kasm_workspace` categories against a live server (fixed in code in #32).
+
 ## Automated checks
 
 CI and the release workflow run:

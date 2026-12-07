@@ -20,7 +20,6 @@
     public: true
   vars:
     kasm_domain: "{{ kasm_manager_hostname }}"
-  when: kasm_admin_password is not defined or kasm_default_user_password is not defined
 
 - name: Check public DNS for the manager hostname
   ansible.builtin.include_role:
@@ -238,6 +237,22 @@
         mode: "0600"
         modification_time: preserve
         access_time: preserve
+
+# kasm.service is Requires=docker.service: stopping Docker stops the manager,
+# and nothing starts it again when Docker comes back. A Wants link from
+# docker.service makes Docker start it again (same as the agent role).
+- name: Ensure the Docker wants directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants
+    state: directory
+    mode: "0755"
+
+- name: Start kasm.service when Docker starts
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants/kasm.service
+    src: /etc/systemd/system/kasm.service
+    state: link
+  notify: Reload systemd
 
 # Certificate for kasm_proxy (official layout) and the renewal deploy-hook.
 - name: Configure real HTTPS (Let's Encrypt) in /opt/kasm/current/certs
