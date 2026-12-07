@@ -239,6 +239,22 @@
         modification_time: preserve
         access_time: preserve
 
+# kasm.service is Requires=docker.service: stopping Docker stops the manager,
+# and nothing starts it again when Docker comes back. A Wants link from
+# docker.service makes Docker start it again (same as the agent role).
+- name: Ensure the Docker wants directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants
+    state: directory
+    mode: "0755"
+
+- name: Start kasm.service when Docker starts
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.wants/kasm.service
+    src: /etc/systemd/system/kasm.service
+    state: link
+  notify: Reload systemd
+
 # Certificate for kasm_proxy (official layout) and the renewal deploy-hook.
 - name: Configure real HTTPS (Let's Encrypt) in /opt/kasm/current/certs
   ansible.builtin.include_role:
