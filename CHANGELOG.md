@@ -5,12 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
-- `kasm_credentials`: a password fixed with `-e` (`kasm_admin_password`, `kasm_default_user_password`, `student_password_plain`) is now written to its password file as well as to the access CSV. Before, the CSV took the fixed value and the password file kept the generated one, so the next run without `-e` wrote the generated value back to the CSV. `kasm_manager` also runs the credentials role when a password is fixed, so its CSV row is written too.
-
 ## [0.3.1] - 2026-12-07
 
 ### Fixed
+- `kasm_credentials`: a password fixed with `-e` (`kasm_admin_password`, `kasm_default_user_password`, `student_password_plain`) is now written to its password file as well as to the access CSV. Before, the CSV took the fixed value and the password file kept the generated one, so the next run without `-e` wrote the generated value back to the CSV. `kasm_manager` also runs the credentials role when a password is fixed, so its CSV row is written too.
 - `kasm_manager`: `kasm.service` starts again when Docker starts, as `kasm_agent` already does. Before, stopping Docker stopped the manager and nothing started it afterwards. A `Wants` link from `docker.service` fixes it; `kasm_uninstall` removes the link.
 - `kasm_agent`: a registration failed with a wrong `kasm_manager_token` no longer leaves the agent half installed. The containers the failed install started are removed, along with `kasm.service` and the install directory, and the run fails. Before, the next run found the containers up, skipped the installer and kept failing with 401 for good. Run the role again with the right token.
 - `kasm_agent`: the manager's TCP 443 is checked before installing, so an unreachable manager fails in seconds with its hostname in the message, instead of after about nine minutes of installer retries.
