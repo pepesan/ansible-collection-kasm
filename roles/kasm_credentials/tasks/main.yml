@@ -8,6 +8,35 @@
   become: false
   run_once: true
 
+# A password fixed with -e (kasm_admin_password, kasm_default_user_password,
+# student_password_plain) is used for Kasm and written to the CSV, so the password
+# file must hold it too. Without this the file kept the generated value and the
+# next run without -e wrote that value back to the CSV. Without -e the content
+# is the one the lookups already wrote, so nothing changes.
+- name: Ensure the credentials directory exists on the control node (fixed passwords skip the lookups)
+  ansible.builtin.file:
+    path: "{{ kasm_credentials_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+
+- name: Keep the password files equal to the passwords used for this node
+  ansible.builtin.copy:
+    dest: "{{ item.path }}"
+    content: "{{ item.value }}\n"
+    mode: "0600"
+  loop:
+    - path: "{{ kasm_credentials_pass_prefix }}-kasm-admin.pass"
+      value: "{{ kasm_admin_password }}"
+    - path: "{{ kasm_credentials_pass_prefix }}-kasm-user.pass"
+      value: "{{ kasm_default_user_password }}"
+    - path: "{{ kasm_credentials_pass_prefix }}-{{ kasm_credentials_student_name }}.pass"
+      value: "{{ kasm_credentials_student_password }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+
 - name: Record this node's credentials in the access CSV (access-data-<inventory>.csv)
   ansible.builtin.command: >
     python3 {{ (role_path ~ '/files/update_credentials_csv.py') | quote }}

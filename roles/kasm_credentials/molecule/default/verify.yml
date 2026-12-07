@@ -41,6 +41,20 @@
             (kasm_credentials_verify_csv_lines[1] | split(','))[1] ==
             (hostvars[inventory_hostname].ansible_host | default(inventory_hostname))
           - (kasm_credentials_verify_csv_lines[1] | split(','))[2] == "student"
+    - name: Read the user password file written for this host
+      ansible.builtin.slurp:
+        path: "/tmp/molecule-kasm-credentials/.credentials/{{ inventory_hostname }}-kasm-user.pass"
+      delegate_to: localhost
+      become: false
+      register: kasm_credentials_verify_user_pass
+
+    - name: Assert the CSV and the password file both keep the fixed user password
+      ansible.builtin.assert:
+        that:
+          - (kasm_credentials_verify_csv_lines[1] | split(','))[7] == 'molecule-fixed-user-password'
+          - (kasm_credentials_verify_user_pass.content | b64decode | trim) == 'molecule-fixed-user-password'
+      no_log: true
+
     - name: Clean up the temp directory on the control node
       ansible.builtin.file:
         path: /tmp/molecule-kasm-credentials
