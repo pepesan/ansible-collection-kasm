@@ -20,7 +20,6 @@
     public: true
   vars:
     kasm_domain: "{{ kasm_manager_hostname }}"
-  when: kasm_admin_password is not defined or kasm_default_user_password is not defined
 
 - name: Check public DNS for the manager hostname
   ansible.builtin.include_role:

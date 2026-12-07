@@ -5,6 +5,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `kasm_credentials`: a password fixed with `-e` (`kasm_admin_password`, `kasm_default_user_password`, `student_password_plain`) is now written to its password file as well as to the access CSV. Before, the CSV took the fixed value and the password file kept the generated one, so the next run without `-e` wrote the generated value back to the CSV. `kasm_manager` also runs the credentials role when a password is fixed, so its CSV row is written too.
+
 ## [0.3.1] - 2026-12-07
 
 ### Fixed

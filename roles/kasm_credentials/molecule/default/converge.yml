@@ -12,3 +12,24 @@
         # an external required input this role consumes, normally set by
         # "kasm" when composed together — see the role README.
         kasm_domain: molecule.example.com  # noqa var-naming[no-role-prefix]
+    # Second run with a fixed user password (-e equivalent): the CSV and the
+    # password file must take that value, not the generated one.
+    - name: Include the kasm_credentials role with a fixed user password
+      ansible.builtin.include_role:
+        name: pepesan.kasm.kasm_credentials
+      vars:
+        kasm_credentials_dir: /tmp/molecule-kasm-credentials/.credentials
+        kasm_credentials_csv_dir: /tmp/molecule-kasm-credentials
+        # kasm_domain belongs to the "kasm" role: see the note above.
+        kasm_domain: molecule.example.com  # noqa var-naming[no-role-prefix]
+        kasm_default_user_password: molecule-fixed-user-password
+
+    # Third run without the override: the value must stay the fixed one, because
+    # the password file now holds it.
+    - name: Include the kasm_credentials role again without the override
+      ansible.builtin.include_role:
+        name: pepesan.kasm.kasm_credentials
+      vars:
+        kasm_credentials_dir: /tmp/molecule-kasm-credentials/.credentials
+        kasm_credentials_csv_dir: /tmp/molecule-kasm-credentials
+        kasm_domain: molecule.example.com  # noqa var-naming[no-role-prefix]
